@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import type { AuthenticatedContext, Env } from '../env';
 import {
+  computeAccessKeyFingerprint,
+  isAccessKeyConfigured,
+  verifyAccessKey,
+} from '../infrastructure/accessKey';
+import {
   handleGoogleAuthCallback,
   handleGoogleAuthStart,
   isGoogleOAuthConfigured,
@@ -11,7 +16,7 @@ import {
   isLocalDevBypassAllowed,
   sha256Base64Url,
 } from '../middleware/auth';
-import { checkRateLimit } from '../middleware/rateLimit';
+import { checkRateLimit, peekRateLimit, resetRateLimit } from '../middleware/rateLimit';
 import { errorResponse, jsonResponse } from '../middleware/securityHeaders';
 
 const PAIR_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
@@ -25,6 +30,41 @@ function generatePairingCode(): string {
   return `${code.slice(0, 4)}-${code.slice(4)}`;
 }
 
+function inferDeviceLabel(userAgent: string): string {
+  if (/iPhone/i.test(userAgent)) return 'iPhone';
+  if (/iPad/i.test(userAgent)) return 'iPad';
+  if (/Android/i.test(userAgent)) return 'Android';
+  if (/Windows/i.test(userAgent)) return 'Máy tính Windows';
+  if (/Macintosh|Mac OS X/i.test(userAgent)) return 'Máy tính Mac';
+  return 'Trình duyệt cá nhân';
+}
+
+async function ensureOwnerUser(env: Env): Promise<{ id: string; email: string; display_name: string }> {
+  const email = (env.OWNER_EMAIL || 'owner@lifehub.local').trim().toLowerCase();
+  const nowIso = new Date().toISOString();
+
+  let user = await env.DB.prepare('SELECT id, email, display_name FROM users WHERE email = ?')
+    .bind(email)
+    .first<{ id: string; email: string; display_name: string }>();
+
+  if (!user) {
+    const userId = crypto.randomUUID();
+    await env.DB.prepare(
+      'INSERT INTO users (id, email, display_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+    )
+      .bind(userId, email, 'Chủ sở hữu LifeHub', nowIso, nowIso)
+      .run();
+    await env.DB.prepare(
+      'INSERT OR IGNORE INTO user_settings (user_id, timezone, updated_at) VALUES (?, ?, ?)',
+    )
+      .bind(userId, env.DEFAULT_TIMEZONE ?? 'Asia/Ho_Chi_Minh', nowIso)
+      .run();
+    user = { id: userId, email, display_name: 'Chủ sở hữu LifeHub' };
+  }
+
+  return user;
+}
+
 export async function handlePublicAuthRoutes(
   request: Request,
   url: URL,
@@ -32,10 +72,105 @@ export async function handlePublicAuthRoutes(
 ): Promise<Response | null> {
   if (url.pathname === '/api/auth/status' && request.method === 'GET') {
     return jsonResponse({
+      accessKeyEnabled: isAccessKeyConfigured(env),
       googleOAuthEnabled: isGoogleOAuthConfigured(env),
       devLoginEnabled: isLocalDevBypassAllowed(url, env),
       environment: env.ENVIRONMENT ?? 'production',
     });
+  }
+
+  if (url.pathname === '/api/auth/access-key' && request.method === 'POST') {
+    const origin = request.headers.get('Origin');
+    if (origin && origin !== url.origin) {
+      return errorResponse('ORIGIN_MISMATCH', 'Nguồn yêu cầu không hợp lệ', 403);
+    }
+
+    if (!isAccessKeyConfigured(env)) {
+      return errorResponse(
+        'ACCESS_KEY_NOT_CONFIGURED',
+        'Mã truy cập cá nhân chưa được thiết lập trên máy chủ',
+        503,
+      );
+    }
+
+    const ip = request.headers.get('CF-Connecting-IP') ?? 'local';
+    const ipBucket = `access-key-ip:${ip}`;
+    const globalFailBucket = 'access-key-global-fail';
+
+    const globalLock = await peekRateLimit(env.DB, globalFailBucket, 10, 30 * 60_000);
+    if (!globalLock.allowed) {
+      const mins = Math.max(1, Math.ceil(globalLock.retryAfterSeconds / 60));
+      return jsonResponse(
+        {
+          error: {
+            code: 'LOCKED_OUT',
+            message: `Tạm khóa đăng nhập do nhập sai quá nhiều lần. Thử lại sau ${mins} phút.`,
+          },
+        },
+        429,
+        { 'Retry-After': String(globalLock.retryAfterSeconds) },
+      );
+    }
+
+    const ipRl = await checkRateLimit(env.DB, ipBucket, 5, 15 * 60_000);
+    if (!ipRl.allowed) {
+      const mins = Math.max(1, Math.ceil(ipRl.retryAfterSeconds / 60));
+      return jsonResponse(
+        {
+          error: {
+            code: 'RATE_LIMITED',
+            message: `Bạn đã thử quá nhiều lần. Vui lòng thử lại sau ${mins} phút.`,
+          },
+        },
+        429,
+        { 'Retry-After': String(ipRl.retryAfterSeconds) },
+      );
+    }
+
+    const body = await request.json().catch(() => null);
+    const parsed = z
+      .object({
+        accessKey: z.string().trim().min(1).max(256),
+        rememberDevice: z.boolean().default(true),
+        deviceLabel: z.string().trim().min(1).max(60).optional(),
+      })
+      .safeParse(body);
+
+    if (!parsed.success) {
+      return errorResponse('VALIDATION_ERROR', 'Vui lòng nhập mã truy cập hợp lệ', 400);
+    }
+
+    const valid = await verifyAccessKey(parsed.data.accessKey, env);
+    if (!valid) {
+      await checkRateLimit(env.DB, globalFailBucket, 10, 30 * 60_000);
+      return errorResponse('INVALID_ACCESS_KEY', 'Mã truy cập không đúng. Vui lòng kiểm tra lại.', 401);
+    }
+
+    await resetRateLimit(env.DB, ipBucket);
+    await resetRateLimit(env.DB, globalFailBucket);
+
+    const user = await ensureOwnerUser(env);
+    const userAgent = request.headers.get('User-Agent') ?? '';
+    const authKeyFp = await computeAccessKeyFingerprint(env);
+
+    const { setCookies } = await createSessionCookies({
+      db: env.DB,
+      userId: user.id,
+      deviceLabel: parsed.data.deviceLabel ?? inferDeviceLabel(userAgent),
+      userAgent,
+      ipHint: ip,
+      isHttps: url.protocol === 'https:',
+      rememberDevice: parsed.data.rememberDevice,
+      authKeyFp,
+    });
+
+    const headers = new Headers();
+    for (const c of setCookies) headers.append('Set-Cookie', c);
+    return jsonResponse(
+      { user: { id: user.id, email: user.email, displayName: user.display_name } },
+      200,
+      headers,
+    );
   }
 
   if (url.pathname === '/api/auth/google/start' && request.method === 'GET') {
@@ -51,27 +186,7 @@ export async function handlePublicAuthRoutes(
       return errorResponse('DEV_LOGIN_DISABLED', 'Đăng nhập phát triển chỉ khả dụng ở localhost', 403);
     }
 
-    const email = (env.OWNER_EMAIL || 'owner@lifehub.local').trim().toLowerCase();
-    const nowIso = new Date().toISOString();
-
-    let user = await env.DB.prepare('SELECT id, email, display_name FROM users WHERE email = ?')
-      .bind(email)
-      .first<{ id: string; email: string; display_name: string }>();
-
-    if (!user) {
-      const userId = crypto.randomUUID();
-      await env.DB.prepare(
-        'INSERT INTO users (id, email, display_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
-      )
-        .bind(userId, email, 'Chủ sở hữu LifeHub', nowIso, nowIso)
-        .run();
-      await env.DB.prepare(
-        'INSERT OR IGNORE INTO user_settings (user_id, timezone, updated_at) VALUES (?, ?, ?)',
-      )
-        .bind(userId, env.DEFAULT_TIMEZONE ?? 'Asia/Ho_Chi_Minh', nowIso)
-        .run();
-      user = { id: userId, email, display_name: 'Chủ sở hữu LifeHub' };
-    }
+    const user = await ensureOwnerUser(env);
 
     const { setCookies } = await createSessionCookies({
       db: env.DB,
@@ -137,6 +252,7 @@ export async function handlePublicAuthRoutes(
       return errorResponse('INVALID_PAIR_CODE', 'Mã liên kết đã được sử dụng', 401);
     }
 
+    const authKeyFp = await computeAccessKeyFingerprint(env);
     const { setCookies } = await createSessionCookies({
       db: env.DB,
       userId: row.user_id,
@@ -144,6 +260,8 @@ export async function handlePublicAuthRoutes(
       userAgent: request.headers.get('User-Agent') ?? '',
       ipHint: ip,
       isHttps: url.protocol === 'https:',
+      rememberDevice: true,
+      authKeyFp,
     });
 
     const headers = new Headers();

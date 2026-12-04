@@ -20,6 +20,20 @@ test.describe.serial('LifeHub 24 Core E2E Flows & Mobile QA', () => {
     await page.goto('/');
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.getByRole('heading', { name: 'LifeHub' })).toBeVisible();
+    await expect(page.getByText(/GOOGLE_CLIENT_ID|GOOGLE_CLIENT_SECRET/)).toHaveCount(0);
+
+    // Verify minimalist personal access key login UI (show/hide toggle, remember checkbox, clear error)
+    const keyInput = page.getByLabel('Mã truy cập cá nhân');
+    await expect(keyInput).toHaveAttribute('type', 'password');
+    await keyInput.fill('lh_wrong_key_for_mobile_ui_test_123456');
+    await page.getByRole('button', { name: 'Hiện mã truy cập' }).click();
+    await expect(keyInput).toHaveAttribute('type', 'text');
+    await page.getByRole('button', { name: 'Ẩn mã truy cập' }).click();
+    await expect(keyInput).toHaveAttribute('type', 'password');
+    await expect(page.getByLabel('Duy trì đăng nhập trên thiết bị này')).toBeChecked();
+    await page.screenshot({ path: resolve(SCREENSHOT_DIR, 'mobile-login-light.png') });
+    await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+    await expect(page.getByRole('alert')).toBeVisible();
 
     // Flow 22 (part 1): Manifest & SW endpoint check
     const manifestRes = await page.request.get('/manifest.webmanifest');

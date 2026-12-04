@@ -4,16 +4,15 @@ Tài liệu này mô tả quy trình triển khai LifeHub lên gói Cloudflare W
 
 ## 1. Điều kiện chuẩn bị
 
-- Tài khoản Cloudflare (gói Free, không cần nâng cấp Workers Paid).
-- Google Cloud Console project với OAuth 2.0 Client ID (loại Web application).
+- Tài khoản Cloudflare (gói Free, không cần nâng cấp Workers Paid, không cần Google Cloud hay thẻ thanh toán).
 - Cài đặt dependencies trong dự án (`npm ci`).
 
 ## 2. Cơ sở dữ liệu D1 và trạng thái triển khai hiện tại
 
 - Live URL LifeHub: `https://lifehub.hanpath.workers.dev`
 - Cloudflare D1 Database: `lifehub-db` (`database_id`: `c31fe445-7f4c-4a3d-a367-83efa4f10a57`, khu vực APAC)
-- Các migration đã áp dụng trên remote: `0001_initial_schema.sql`, `0002_integration_and_sync.sql`, `0003_tasks_projects_areas.sql`
-- Các secret đã nạp lên Worker `lifehub`: `OWNER_EMAIL`, `VAPID_SUBJECT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`
+- Các migration đã áp dụng trên remote: `0001_initial_schema.sql`, `0002_integration_and_sync.sql`, `0003_tasks_projects_areas.sql`, `0004_session_key_version.sql`
+- Các secret trên Worker `lifehub`: `OWNER_EMAIL`, `ACCESS_KEY_HASH`, `VAPID_SUBJECT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`
 
 Nếu cần tái tạo trên tài khoản mới:
 
@@ -32,30 +31,31 @@ node scripts/generate-vapid.mjs
 
 Không lưu private key vào tệp cấu hình được commit lên Git. Chỉ nạp các giá trị bí mật bằng `wrangler secret put`.
 
-## 4. Cấu hình Google OAuth (bước thủ công do sandbox trình duyệt chặn đăng nhập Google)
+## 4. Thiết lập và đổi mã truy cập cá nhân (phương thức đăng nhập chính)
 
-Google Cloud CLI hiện không hỗ trợ tạo Web OAuth Client trực tiếp qua dòng lệnh cho màn hình xác nhận cá nhân, và trình duyệt tự động bị chính sách sandbox chặn truy cập `https://accounts.google.com`. Thực hiện một lần trong Google Cloud Console đang đăng nhập trên Chrome cá nhân:
+LifeHub sử dụng mã truy cập cá nhân có độ dài entropy 192-bit sinh ngẫu nhiên an toàn bằng `crypto.randomBytes(24)`, chỉ lưu giá trị băm SHA-256 có muối (`sha256$<salt>$<digest>`) trong Cloudflare Worker Secret `ACCESS_KEY_HASH`. Không cần Google Cloud Console hay thẻ thanh toán.
 
-1. Vào **Google Auth Platform > Branding** và **Audience**, đặt tên ứng dụng `LifeHub`; ưu tiên chế độ **Personal Mode** (hoặc **External Testing** kèm email thử nghiệm `nguyenxuantung17032006@gmail.com`).
-2. Vào **Google Auth Platform > Clients > Create client** (hoặc **APIs & Services > Credentials > Create Credentials > OAuth client ID**).
-3. Chọn **Application type**: `Web application`, **Name**: `LifeHub`.
-4. Trong **Authorized JavaScript origins**, thêm:
-   `https://lifehub.hanpath.workers.dev`
-5. Trong **Authorized redirect URIs**, thêm:
-   `https://lifehub.hanpath.workers.dev/api/auth/google/callback`
-6. Chỉ sử dụng các scope tối thiểu `openid`, `email`, `profile`.
-7. Lưu lại `Client ID` và `Client secret`, rồi nạp lên Worker bằng hai lệnh sau (không in giá trị secret ra chat hoặc lưu vào Git):
+Để khởi tạo mã truy cập lần đầu trên production, chạy trực tiếp trong terminal cục bộ:
 
 ```bash
-npx wrangler secret put GOOGLE_CLIENT_ID
-npx wrangler secret put GOOGLE_CLIENT_SECRET
+npm run auth:setup-key
 ```
+
+Script tự động sinh mã, nạp hash vào `ACCESS_KEY_HASH` trên Worker `lifehub` qua stdin, thu hồi các phiên cũ và in mã truy cập một lần duy nhất trên màn hình terminal để bạn lưu vào trình quản lý mật khẩu cá nhân (Apple Passwords, iCloud Keychain, Bitwarden hoặc Chrome Password Manager) cho trang `https://lifehub.hanpath.workers.dev`.
+
+Khi cần đổi mã truy cập mới và thu hồi ngay lập tức mọi phiên đăng nhập cũ:
+
+```bash
+npm run auth:rotate-key
+```
+
+Để thử nghiệm cục bộ với `wrangler dev`, dùng `npm run auth:setup-key -- --local`.
 
 ## 5. Danh sách secret trên Cloudflare Worker
 
 Các secret cần có trên Worker `lifehub`:
-- Đã nạp: `OWNER_EMAIL`, `VAPID_SUBJECT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`
-- Nạp thêm sau bước Google OAuth: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
+- Bắt buộc cho vận hành đầy đủ: `OWNER_EMAIL`, `ACCESS_KEY_HASH`, `VAPID_SUBJECT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`
+- Tùy chọn (không bắt buộc): `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` nếu muốn bật thêm nút đăng nhập bằng Google
 
 Không đặt `AUTH_DEV_BYPASS_ENABLED` trong môi trường production.
 
@@ -88,7 +88,7 @@ Kiểm tra nhanh trên `https://lifehub.hanpath.workers.dev`:
 4. `POST /api/auth/dev-login` trả về `403 Forbidden` (xác nhận dev login đã khóa ở production).
 5. `GET /manifest.webmanifest` và `GET /sw.js` trả về `200 OK`.
 6. Cron Trigger `* * * * *` đã xác minh qua `npx wrangler tail lifehub --format json` với `outcome: "ok"`, `exceptions: []`, `cpuTime: 3 ms`, `wallTime: 435 ms`.
-7. Sau khi nạp `GOOGLE_CLIENT_ID` và `GOOGLE_CLIENT_SECRET`, đăng nhập Google OAuth và thực hiện danh sách kiểm tra iPhone tại [docs/IPHONE_SETUP_VI.md](IPHONE_SETUP_VI.md).
+7. Sau khi chạy `npm run auth:setup-key`, đăng nhập bằng mã truy cập cá nhân trên máy tính và iPhone PWA, rồi thực hiện danh sách kiểm tra tại [docs/IPHONE_SETUP_VI.md](IPHONE_SETUP_VI.md).
 
 ## 8. Quy trình hoàn tác (Rollback)
 

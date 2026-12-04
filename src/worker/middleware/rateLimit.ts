@@ -38,3 +38,38 @@ export async function checkRateLimit(
     retryAfterSeconds: 0,
   };
 }
+
+export async function peekRateLimit(
+  db: D1Database,
+  bucketKey: string,
+  maxRequests: number,
+  windowMs: number,
+  nowMs = Date.now(),
+): Promise<{ allowed: boolean; remaining: number; retryAfterSeconds: number }> {
+  const existing = await db
+    .prepare('SELECT window_start_ms, count FROM rate_limits WHERE bucket_key = ?')
+    .bind(bucketKey)
+    .first<{ window_start_ms: number; count: number }>();
+
+  if (!existing || nowMs - existing.window_start_ms >= windowMs) {
+    return { allowed: true, remaining: maxRequests, retryAfterSeconds: 0 };
+  }
+
+  if (existing.count >= maxRequests) {
+    const retryAfterSeconds = Math.max(
+      1,
+      Math.ceil((existing.window_start_ms + windowMs - nowMs) / 1000),
+    );
+    return { allowed: false, remaining: 0, retryAfterSeconds };
+  }
+
+  return {
+    allowed: true,
+    remaining: Math.max(0, maxRequests - existing.count),
+    retryAfterSeconds: 0,
+  };
+}
+
+export async function resetRateLimit(db: D1Database, bucketKey: string): Promise<void> {
+  await db.prepare('DELETE FROM rate_limits WHERE bucket_key = ?').bind(bucketKey).run();
+}

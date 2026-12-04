@@ -5,6 +5,7 @@ export interface Env {
   DEFAULT_TIMEZONE?: string;
   AUTH_DEV_BYPASS_ENABLED?: string;
   OWNER_EMAIL?: string;
+  ACCESS_KEY_HASH?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   VAPID_SUBJECT?: string;

@@ -35,7 +35,7 @@ LifeHub là trung tâm quản lý hệ sinh thái ứng dụng web cá nhân dà
 - Thư viện ứng dụng: thêm mới bằng URL (có trích xuất metadata chống SSRF hoặc nhập tay), gán danh mục, thẻ, biểu tượng Lucide, màu nhận diện, ghim, yêu thích, ẩn, lưu trữ, sắp xếp thứ tự, tìm kiếm, chuyển chế độ lưới/danh sách, quản lý shortcut con và nhập gợi ý hệ sinh thái (HanPath, LingoWild, SystemLab, Học AI with Tùng, IELTSPathway).
 - Bộ máy nhắc nhở và Web Push: hỗ trợ 10 kiểu lặp (một lần, hằng ngày, theo thứ, hằng tuần, chu kỳ N ngày, ngày trong tháng xử lý cuối tháng và năm nhuận, trước hạn chót, sau thời gian chưa mở app, mục tiêu chưa xong, nhắc nhở cá nhân), giờ yên tĩnh (quiet hours), múi giờ `Asia/Ho_Chi_Minh`, mã hóa RFC 8291 (`aes128gcm`) và ký VAPID RFC 8292 thuần Web Crypto.
 - Lịch và mục tiêu: xem theo lịch trình (agenda), tuần, tháng, hạn chót; tạo/sửa/xóa sự kiện và mục tiêu; hiển thị công việc đến hạn tránh đếm trùng với sự kiện liên kết; nhập và xuất tệp `.ics`.
-- Đồng bộ ngoại tuyến và bảo mật: Web App Manifest, Service Worker, Dexie IndexedDB v2 (lưu ngoại tuyến ứng dụng, công việc, dự án, lĩnh vực và hàng đợi mutation có phát hiện xung đột phiên bản), sao lưu/khôi phục JSON, Google OIDC PKCE/JWKS, mã ghép nối thiết bị 120 giây, CSRF token, rate limit và header bảo mật qua `public/_headers`.
+- Đồng bộ ngoại tuyến và bảo mật: Web App Manifest, Service Worker, Dexie IndexedDB v2 (lưu ngoại tuyến ứng dụng, công việc, dự án, lĩnh vực và hàng đợi mutation có phát hiện xung đột phiên bản), sao lưu/khôi phục JSON, đăng nhập bằng mã truy cập cá nhân 192-bit (lưu hash SHA-256 salted trong Worker Secret, tự động thu hồi phiên cũ khi đổi mã), mã ghép nối thiết bị 120 giây, CSRF token, rate limit, khóa brute-force và header bảo mật qua `public/_headers`. Google OAuth được giữ làm tùy chọn bổ sung.
 
 ## Kiến trúc và công nghệ
 
@@ -82,11 +82,10 @@ Báo cáo chi tiết xem tại [docs/TEST_REPORT.md](docs/TEST_REPORT.md).
 
 LifeHub đã được triển khai trên Cloudflare Workers Free và D1 Free tại địa chỉ `https://lifehub.hanpath.workers.dev` (chi phí vận hành 0 đồng/tháng).
 
-Hướng dẫn triển khai và cấu hình Google OAuth xem tại [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), hướng dẫn cài đặt trên iPhone xem tại [docs/IPHONE_SETUP_VI.md](docs/IPHONE_SETUP_VI.md).
+Hướng dẫn thiết lập mã truy cập cá nhân và triển khai xem tại [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), hướng dẫn cài đặt trên iPhone xem tại [docs/IPHONE_SETUP_VI.md](docs/IPHONE_SETUP_VI.md).
 
 ## Giới hạn hiện tại
 
 - Trên iOS, thông báo Web Push chỉ hoạt động khi người dùng thêm LifeHub vào Màn hình chính và mở từ biểu tượng đó.
 - Cron Trigger miễn phí của Cloudflare chạy tối đa 1 lần mỗi phút (`* * * * *`) với độ trễ vài giây và không tự retry nếu invocation lỗi; Worker đã gắn `MAX_DELIVERIES_PER_TICK = 3` để nằm trong ngưỡng CPU 10 ms/lần chạy (telemetry production thực tế đo được `cpuTime = 3 ms`, `wallTime = 435 ms`, `outcome = ok`).
-- Môi trường trình duyệt tự động không thể vượt qua khối bảo vệ đăng nhập Google tại `accounts.google.com`, nên chủ sở hữu cần tạo OAuth Client một lần trên Google Cloud Console và nạp `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` bằng Wrangler secret.
 - Thông báo push thực tế trên iPhone vật lý đang ở trạng thái chờ nghiệm thu thủ công bởi chủ sở hữu.

@@ -5,7 +5,7 @@ Tài liệu này hướng dẫn cài LifeHub lên Màn hình chính của iPhone
 ## 1. Điều kiện tiên quyết
 
 - LifeHub phải được truy cập qua HTTPS có chứng chỉ hợp lệ tại URL `https://lifehub.hanpath.workers.dev`.
-- Trước khi đăng nhập bằng Google trên iPhone, hãy đảm bảo chủ sở hữu đã hoàn tất bước cấu hình `GOOGLE_CLIENT_ID` và `GOOGLE_CLIENT_SECRET` theo [docs/DEPLOYMENT.md](DEPLOYMENT.md).
+- Đảm bảo bạn đã chạy `npm run auth:setup-key` trong terminal máy tính và lưu mã truy cập cá nhân vào trình quản lý mật khẩu (Apple Passwords / iCloud Keychain) để tự động điền trên iPhone.
 - Phải mở trang bằng trình duyệt **Safari** trên iPhone (không dùng trình duyệt nhúng trong ứng dụng nhắn tin).
 
 ## 2. Cài LifeHub lên Màn hình chính
@@ -16,15 +16,17 @@ Tài liệu này hướng dẫn cài LifeHub lên Màn hình chính của iPhone
 4. Kiểm tra tên **LifeHub**, nhấn **Thêm**.
 5. Đóng tab Safari và mở ứng dụng từ biểu tượng **LifeHub** vừa xuất hiện trên Màn hình chính.
 
-## 3. Đăng nhập vào container PWA trên iPhone
+## 3. Đăng nhập trực tiếp trong container PWA trên iPhone
 
-Do iOS tách biệt cookie giữa Safari và ứng dụng Màn hình chính, bạn có hai cách đăng nhập:
+Bạn có hai cách đăng nhập trực tiếp trong ứng dụng LifeHub trên Màn hình chính:
 
-- Cách 1 (khuyến nghị khi Google OAuth chặn hoặc mở trình duyệt ngoài):
-  1. Đăng nhập LifeHub trên trình duyệt máy tính hoặc Safari bằng Google.
-  2. Vào **Cài đặt**, nhấn **Tạo mã liên kết** (mã gồm 8 ký tự có hiệu lực 120 giây).
-  3. Mở LifeHub từ biểu tượng Màn hình chính trên iPhone, chọn **Đăng nhập bằng mã liên kết thiết bị**, nhập mã và xác nhận.
-- Cách 2: Nhấn **Đăng nhập bằng Google** trực tiếp nếu phiên bản iOS hiện tại hoàn tất chuyển hướng trong cùng container.
+- Cách 1 (khuyến nghị, trực tiếp và nhanh nhất):
+  1. Mở LifeHub từ biểu tượng Màn hình chính trên iPhone.
+  2. Dán hoặc dùng AutoFill (Apple Passwords / iCloud Keychain) để điền **Mã truy cập cá nhân**.
+  3. Giữ chọn **Duy trì đăng nhập trên thiết bị này** và chạm **Đăng nhập**.
+- Cách 2 (tùy chọn bằng mã liên kết 120 giây):
+  1. Trên máy tính đã đăng nhập LifeHub, vào **Cài đặt**, nhấn **Tạo mã liên kết**.
+  2. Trên iPhone PWA, bấm **Liên kết nhanh bằng mã từ thiết bị khác**, nhập mã và xác nhận.
 
 ## 4. Bật thông báo Web Push
 
@@ -45,7 +47,7 @@ Do iOS tách biệt cookie giữa Safari và ứng dụng Màn hình chính, b�
 Các hạng mục sau cần được kiểm tra trực tiếp trên iPhone thực tế trước khi đánh dấu phát hành hoàn chỉnh:
 
 - [ ] Cài LifeHub lên Màn hình chính thành công, không còn thanh địa chỉ Safari. (PENDING MANUAL VERIFICATION)
-- [ ] Đăng nhập thành công trong container PWA bằng mã liên kết hoặc Google OAuth. (PENDING MANUAL VERIFICATION)
+- [ ] Đăng nhập thành công trực tiếp trong container PWA bằng mã truy cập cá nhân (hoặc mã liên kết thiết bị). (PENDING MANUAL VERIFICATION)
 - [ ] Thêm một website và mở thành công với tối đa 2 thao tác. (PENDING MANUAL VERIFICATION)
 - [ ] Bật thông báo thành công và thấy thiết bị trong danh sách Thiết bị đã đăng ký. (PENDING MANUAL VERIFICATION)
 - [ ] Nhận được thông báo từ nút **Gửi thông báo kiểm tra**. (PENDING MANUAL VERIFICATION)

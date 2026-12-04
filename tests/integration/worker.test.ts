@@ -5,6 +5,7 @@ import { getPlatformProxy } from 'wrangler';
 import { runSchedulerTick } from '../../src/worker/application/schedulerService';
 import type { Env } from '../../src/worker/env';
 import worker from '../../src/worker/index';
+import { generateAccessKey, hashAccessKey } from '../../src/worker/infrastructure/accessKey';
 import { generateVapidKeyPair } from '../../src/worker/infrastructure/webPush';
 
 let proxy: Awaited<ReturnType<typeof getPlatformProxy<Env>>>;
@@ -74,6 +75,7 @@ beforeAll(async () => {
     .run();
 
   await applySqlFile(env.DB, resolve(process.cwd(), 'migrations/0003_tasks_projects_areas.sql'));
+  await applySqlFile(env.DB, resolve(process.cwd(), 'migrations/0004_session_key_version.sql'));
 });
 
 afterAll(async () => {
@@ -182,6 +184,7 @@ describe('LifeHub Worker & D1 Integration Suite', () => {
     expect(partialStatus.status).toBe(200);
     expect(partialStatus.headers.get('Cache-Control')).toBe('no-store');
     expect(await partialStatus.json()).toEqual({
+      accessKeyEnabled: false,
       googleOAuthEnabled: false,
       devLoginEnabled: false,
       environment: 'production',
@@ -200,6 +203,7 @@ describe('LifeHub Worker & D1 Integration Suite', () => {
     );
     expect(fullStatus.status).toBe(200);
     expect(await fullStatus.json()).toEqual({
+      accessKeyEnabled: false,
       googleOAuthEnabled: true,
       devLoginEnabled: false,
       environment: 'production',
@@ -223,6 +227,344 @@ describe('LifeHub Worker & D1 Integration Suite', () => {
     expect(oauthCookies['lh_oauth_state']).toBeTruthy();
     expect(oauthCookies['lh_oauth_nonce']).toBeTruthy();
     expect(oauthCookies['lh_oauth_verifier']).toBeTruthy();
+  });
+
+  it('supports personal access key auth, rate limiting, brute-force lockout, session expiry, revocation, and key rotation', async () => {
+    const keyV1 = generateAccessKey();
+    const hashV1 = await hashAccessKey(keyV1);
+    const keyV2 = generateAccessKey();
+    const hashV2 = await hashAccessKey(keyV2);
+
+    const noKeyEnv: Env = {
+      ...env,
+      ENVIRONMENT: 'production',
+      AUTH_DEV_BYPASS_ENABLED: 'false',
+    };
+    delete noKeyEnv.ACCESS_KEY_HASH;
+
+    // Missing ACCESS_KEY_HASH fails closed with 503
+    const missingRes = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/auth/access-key', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://lifehub.hanpath.workers.dev',
+        },
+        body: JSON.stringify({ accessKey: keyV1 }),
+      }),
+      noKeyEnv,
+    );
+    expect(missingRes.status).toBe(503);
+
+    const prodEnvV1: Env = {
+      ...noKeyEnv,
+      ACCESS_KEY_HASH: hashV1,
+    };
+
+    // Auth status reflects accessKeyEnabled without requiring Google OAuth
+    const statusRes = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/auth/status'),
+      prodEnvV1,
+    );
+    expect(statusRes.status).toBe(200);
+    expect(await statusRes.json()).toEqual({
+      accessKeyEnabled: true,
+      googleOAuthEnabled: false,
+      devLoginEnabled: false,
+      environment: 'production',
+    });
+
+    // Cross-origin request is rejected with 403
+    const badOrigin = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/auth/access-key', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://evil.example',
+        },
+        body: JSON.stringify({ accessKey: keyV1 }),
+      }),
+      prodEnvV1,
+    );
+    expect(badOrigin.status).toBe(403);
+
+    // Wrong key 5 times from same IP -> 401, 6th -> 429 per-IP rate limit
+    for (let i = 0; i < 5; i += 1) {
+      const wrong = await worker.fetch(
+        new Request('https://lifehub.hanpath.workers.dev/api/auth/access-key', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Origin: 'https://lifehub.hanpath.workers.dev',
+            'CF-Connecting-IP': '198.51.100.10',
+          },
+          body: JSON.stringify({ accessKey: 'lh_wrong_access_key_attempt_00000000' }),
+        }),
+        prodEnvV1,
+      );
+      expect(wrong.status).toBe(401);
+    }
+
+    const rateLimited = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/auth/access-key', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://lifehub.hanpath.workers.dev',
+          'CF-Connecting-IP': '198.51.100.10',
+        },
+        body: JSON.stringify({ accessKey: keyV1 }),
+      }),
+      prodEnvV1,
+    );
+    expect(rateLimited.status).toBe(429);
+    expect(Number(rateLimited.headers.get('Retry-After'))).toBeGreaterThan(0);
+
+    // 5 more wrong attempts from another IP hit global 10-failure brute-force lockout
+    for (let i = 0; i < 5; i += 1) {
+      const wrong = await worker.fetch(
+        new Request('https://lifehub.hanpath.workers.dev/api/auth/access-key', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Origin: 'https://lifehub.hanpath.workers.dev',
+            'CF-Connecting-IP': '198.51.100.20',
+          },
+          body: JSON.stringify({ accessKey: 'lh_wrong_access_key_attempt_00000000' }),
+        }),
+        prodEnvV1,
+      );
+      expect(wrong.status).toBe(401);
+    }
+
+    const lockedOut = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/auth/access-key', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://lifehub.hanpath.workers.dev',
+          'CF-Connecting-IP': '198.51.100.30',
+        },
+        body: JSON.stringify({ accessKey: keyV1 }),
+      }),
+      prodEnvV1,
+    );
+    expect(lockedOut.status).toBe(429);
+    expect(Number(lockedOut.headers.get('Retry-After'))).toBeGreaterThan(0);
+
+    // Reset rate_limits to test clean login, session persistence, expiry, logout, revocation, rotation
+    await env.DB.prepare("DELETE FROM rate_limits WHERE bucket_key LIKE 'access-key-%'").run();
+
+    // Persistent login (rememberDevice: true)
+    const loginPersistent = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/auth/access-key', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://lifehub.hanpath.workers.dev',
+          'CF-Connecting-IP': '198.51.100.40',
+          'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)',
+        },
+        body: JSON.stringify({ accessKey: keyV1, rememberDevice: true }),
+      }),
+      prodEnvV1,
+    );
+    expect(loginPersistent.status).toBe(200);
+    const persistentRawCookies = loginPersistent.headers.getSetCookie
+      ? loginPersistent.headers.getSetCookie()
+      : [];
+    const sessionCookieHeader = persistentRawCookies.find((c) => c.startsWith('lh_session=')) ?? '';
+    expect(sessionCookieHeader).toContain('HttpOnly');
+    expect(sessionCookieHeader).toContain('Secure');
+    expect(sessionCookieHeader).toContain('SameSite=Lax');
+    expect(sessionCookieHeader).toContain('Max-Age=2592000');
+
+    const persistentCookies = extractCookies(loginPersistent);
+    const pSession = persistentCookies['lh_session']!;
+    const pCsrf = persistentCookies['lh_csrf']!;
+
+    // Authorized GET passes, CSRF-less POST fails 403
+    const authedApps = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/apps', {
+        headers: { Cookie: `lh_session=${pSession}; lh_csrf=${pCsrf}` },
+      }),
+      prodEnvV1,
+    );
+    expect(authedApps.status).toBe(200);
+
+    const noCsrfPost = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/apps', {
+        method: 'POST',
+        headers: {
+          Cookie: `lh_session=${pSession}; lh_csrf=${pCsrf}`,
+          Origin: 'https://lifehub.hanpath.workers.dev',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ name: 'ShouldBlockCsrf' }),
+      }),
+      prodEnvV1,
+    );
+    expect(noCsrfPost.status).toBe(403);
+
+    // Non-persistent login (rememberDevice: false) omits Max-Age on cookie
+    const loginShort = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/auth/access-key', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://lifehub.hanpath.workers.dev',
+          'CF-Connecting-IP': '198.51.100.41',
+        },
+        body: JSON.stringify({ accessKey: keyV1, rememberDevice: false, deviceLabel: 'Phiên ngắn' }),
+      }),
+      prodEnvV1,
+    );
+    expect(loginShort.status).toBe(200);
+    const shortRawCookies = loginShort.headers.getSetCookie
+      ? loginShort.headers.getSetCookie()
+      : [];
+    const shortSessionHeader = shortRawCookies.find((c) => c.startsWith('lh_session=')) ?? '';
+    expect(shortSessionHeader).toContain('HttpOnly');
+    expect(shortSessionHeader).not.toContain('Max-Age=');
+    const shortCookies = extractCookies(loginShort);
+
+    // Individual session revocation via DELETE /api/auth/sessions/:id
+    const sessionsListRes = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/auth/sessions', {
+        headers: { Cookie: `lh_session=${pSession}; lh_csrf=${pCsrf}` },
+      }),
+      prodEnvV1,
+    );
+    expect(sessionsListRes.status).toBe(200);
+    const sessionsData = (await sessionsListRes.json()) as {
+      sessions: Array<{ id: string; deviceLabel: string; isCurrent: boolean }>;
+    };
+    const shortRow = sessionsData.sessions.find((s) => s.deviceLabel === 'Phiên ngắn');
+    expect(shortRow).toBeTruthy();
+
+    const revokeRes = await worker.fetch(
+      new Request(`https://lifehub.hanpath.workers.dev/api/auth/sessions/${shortRow!.id}`, {
+        method: 'DELETE',
+        headers: {
+          Cookie: `lh_session=${pSession}; lh_csrf=${pCsrf}`,
+          'X-CSRF-Token': pCsrf,
+          Origin: 'https://lifehub.hanpath.workers.dev',
+        },
+      }),
+      prodEnvV1,
+    );
+    expect(revokeRes.status).toBe(200);
+
+    const revokedCheck = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/apps', {
+        headers: {
+          Cookie: `lh_session=${shortCookies['lh_session']!}; lh_csrf=${shortCookies['lh_csrf']!}`,
+        },
+      }),
+      prodEnvV1,
+    );
+    expect(revokedCheck.status).toBe(401);
+
+    // Key rotation: switching ACCESS_KEY_HASH immediately revokes existing access-key session
+    const prodEnvV2: Env = {
+      ...noKeyEnv,
+      ACCESS_KEY_HASH: hashV2,
+    };
+    const staleSessionAfterRotate = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/apps', {
+        headers: { Cookie: `lh_session=${pSession}; lh_csrf=${pCsrf}` },
+      }),
+      prodEnvV2,
+    );
+    expect(staleSessionAfterRotate.status).toBe(401);
+
+    // Old key fails, new key succeeds and preserves owner identity
+    const oldKeyAfterRotate = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/auth/access-key', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://lifehub.hanpath.workers.dev',
+          'CF-Connecting-IP': '198.51.100.42',
+        },
+        body: JSON.stringify({ accessKey: keyV1 }),
+      }),
+      prodEnvV2,
+    );
+    expect(oldKeyAfterRotate.status).toBe(401);
+
+    const newKeyLogin = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/auth/access-key', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://lifehub.hanpath.workers.dev',
+          'CF-Connecting-IP': '198.51.100.42',
+        },
+        body: JSON.stringify({ accessKey: keyV2, rememberDevice: true }),
+      }),
+      prodEnvV2,
+    );
+    expect(newKeyLogin.status).toBe(200);
+    const v2Cookies = extractCookies(newKeyLogin);
+
+    // Logout revokes session
+    const logoutRes = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/auth/logout', {
+        method: 'POST',
+        headers: {
+          Cookie: `lh_session=${v2Cookies['lh_session']!}; lh_csrf=${v2Cookies['lh_csrf']!}`,
+          'X-CSRF-Token': v2Cookies['lh_csrf']!,
+          Origin: 'https://lifehub.hanpath.workers.dev',
+        },
+      }),
+      prodEnvV2,
+    );
+    expect(logoutRes.status).toBe(200);
+
+    const afterLogout = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/apps', {
+        headers: {
+          Cookie: `lh_session=${v2Cookies['lh_session']!}; lh_csrf=${v2Cookies['lh_csrf']!}`,
+        },
+      }),
+      prodEnvV2,
+    );
+    expect(afterLogout.status).toBe(401);
+
+    // Session expiration check: login then backdate expires_at in D1 -> 401
+    const expLogin = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/auth/access-key', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://lifehub.hanpath.workers.dev',
+          'CF-Connecting-IP': '198.51.100.43',
+        },
+        body: JSON.stringify({ accessKey: keyV2 }),
+      }),
+      prodEnvV2,
+    );
+    expect(expLogin.status).toBe(200);
+    const expCookies = extractCookies(expLogin);
+    const expMe = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/auth/me', {
+        headers: { Cookie: `lh_session=${expCookies['lh_session']!}` },
+      }),
+      prodEnvV2,
+    );
+    const expMeBody = (await expMe.json()) as { user: { sessionId: string } };
+    await env.DB.prepare('UPDATE sessions SET expires_at = ? WHERE id = ?')
+      .bind('2020-01-01T00:00:00.000Z', expMeBody.user.sessionId)
+      .run();
+
+    const expiredAccess = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/apps', {
+        headers: { Cookie: `lh_session=${expCookies['lh_session']!}` },
+      }),
+      prodEnvV2,
+    );
+    expect(expiredAccess.status).toBe(401);
   });
 
   it('supports App CRUD, shortcuts, starter import, and blocks SSRF targets', async () => {

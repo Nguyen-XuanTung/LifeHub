@@ -5,7 +5,10 @@ ENVIRONMENT=development
 AUTH_DEV_BYPASS_ENABLED=true
 OWNER_EMAIL=nguyenxuantung17032006@gmail.com
 
-# Google OAuth (optional locally when AUTH_DEV_BYPASS_ENABLED=true, required in production)
+# Personal access key hash (generate with: npm run auth:setup-key -- --local)
+ACCESS_KEY_HASH=
+
+# Google OAuth (optional)
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 

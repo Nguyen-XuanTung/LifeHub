@@ -17,6 +17,8 @@
     "test:integration": "vitest run tests/integration",
     "test:e2e": "npm run db:migrate:local && playwright test",
     "spike:webpush": "node scripts/spike-webpush.mjs",
+    "auth:setup-key": "node scripts/setup-access-key.mjs",
+    "auth:rotate-key": "node scripts/setup-access-key.mjs --rotate",
     "db:migrate:local": "wrangler d1 migrations apply lifehub-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply lifehub-db --remote"
   },

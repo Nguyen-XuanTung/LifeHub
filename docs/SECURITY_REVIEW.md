@@ -5,7 +5,8 @@
 | Mối đe dọa | Cơ chế kiểm soát đã triển khai | Tệp nguồn chính |
 | --- | --- | --- |
 | Truy cập trái phép (Broken Access Control) | Toàn bộ API riêng tư gọi `authenticateRequest` và trả về `401` khi thiếu session hợp lệ (fail-closed). | [auth.ts](file:///c:/Users/LaptopK1/Downloads/GitHub_BengBeng/LifeHub/src/worker/middleware/auth.ts) |
-| Giả mạo chủ sở hữu OAuth | Kiểm tra chữ ký RS256 bằng Google JWKS (`jose`), kiểm tra `iss`, `aud`, `exp`, `nonce`, `email_verified === true`, đối chiếu `OWNER_EMAIL` và khóa cứng `google_sub` sau lần đăng nhập đầu tiên. | [googleOidc.ts](file:///c:/Users/LaptopK1/Downloads/GitHub_BengBeng/LifeHub/src/worker/infrastructure/googleOidc.ts) |
+| Xác thực chủ sở hữu bằng mã truy cập cá nhân | Sinh mã ngẫu nhiên 192-bit CSPRNG, chỉ lưu hash SHA-256 salted trong Worker Secret `ACCESS_KEY_HASH`, so sánh constant-time, giới hạn tốc độ theo IP (5 lần/15 phút) và khóa brute-force toàn cục (10 lần sai/30 phút), tự động thu hồi phiên cũ khi đổi mã thông qua `auth_key_fp`. | [accessKey.ts](file:///c:/Users/LaptopK1/Downloads/GitHub_BengBeng/LifeHub/src/worker/infrastructure/accessKey.ts) |
+| Giả mạo chủ sở hữu OAuth (tùy chọn) | Kiểm tra chữ ký RS256 bằng Google JWKS (`jose`), kiểm tra `iss`, `aud`, `exp`, `nonce`, `email_verified === true`, đối chiếu `OWNER_EMAIL` và khóa cứng `google_sub` sau lần đăng nhập đầu tiên. | [googleOidc.ts](file:///c:/Users/LaptopK1/Downloads/GitHub_BengBeng/LifeHub/src/worker/infrastructure/googleOidc.ts) |
 | Lạm dụng Dev Login ở Production | Endpoint `POST /api/auth/dev-login` yêu cầu đồng thời `ENVIRONMENT=development`, `AUTH_DEV_BYPASS_ENABLED=true` và hostname là `localhost` hoặc `127.0.0.1`; trả `403` trong mọi trường hợp khác. | [authRoutes.ts](file:///c:/Users/LaptopK1/Downloads/GitHub_BengBeng/LifeHub/src/worker/routes/authRoutes.ts) |
 | CSRF & Cross-Origin Mutation | Double-submit cookie `lh_csrf` đối chiếu header `X-CSRF-Token` và kiểm tra `Origin` trên mọi phương thức ghi (`POST`, `PUT`, `PATCH`, `DELETE`). | [auth.ts](file:///c:/Users/LaptopK1/Downloads/GitHub_BengBeng/LifeHub/src/worker/middleware/auth.ts) |
 | SQL Injection | 100% truy vấn D1 dùng câu lệnh tham số hóa (`.prepare(...).bind(...)`). | [appsRoutes.ts](file:///c:/Users/LaptopK1/Downloads/GitHub_BengBeng/LifeHub/src/worker/routes/appsRoutes.ts) |
@@ -25,4 +26,4 @@
 ## 3. Hạn chế bảo mật còn tồn tại
 
 - Do kiến trúc trình duyệt và Web Push chuẩn, dữ liệu IndexedDB ngoại tuyến trên thiết bị cá nhân không mã hóa bằng khóa phần cứng riêng biệt; người dùng nên bật khóa màn hình trên iPhone và Windows.
-- Google OAuth trên `https://lifehub.hanpath.workers.dev` cần chủ sở hữu tạo Web OAuth Client trong Google Cloud Console và nạp `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` bằng `wrangler secret put` (`OWNER_EMAIL` và khóa VAPID production đã được nạp an toàn trên Cloudflare Worker).
+- Mã truy cập cá nhân chỉ nên được lưu trong trình quản lý mật khẩu bảo mật (Apple Passwords, Bitwarden, 1Password) và có thể xoay vòng bất kỳ lúc nào qua `npm run auth:rotate-key` để thu hồi ngay toàn bộ phiên cũ.
