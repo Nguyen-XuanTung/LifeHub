@@ -46,7 +46,6 @@ export interface StarterProjectTemplate {
 
 /**
  * Editable onboarding catalog derived strictly from verified repositories and live URLs.
- * IELTSPathway URL remains null until Render Free + Turso Free are configured.
  */
 export const STARTER_APP_CATALOG: readonly StarterAppTemplate[] = [
   {
@@ -124,13 +123,13 @@ export const STARTER_APP_CATALOG: readonly StarterAppTemplate[] = [
     name: 'IELTSPathway',
     description: 'Luyện thi IELTS Academic các kỹ năng Writing, Reading, Speaking và ôn tập lỗi sai.',
     categoryName: 'Học tập',
-    url: null,
+    url: 'https://ielts-pathway.hanpath.workers.dev/',
     repoUrl: 'https://github.com/Nguyen-XuanTung/IELTSPathway',
     iconValue: 'BookOpen',
     color: '#315C49',
     tags: ['ielts', 'tieng-anh'],
     devBranch: 'main',
-    devProvider: 'Render Free / Turso Free (chưa cấu hình)',
+    devProvider: 'Cloudflare Workers Free + D1 Free',
     shortcuts: [
       { label: 'Trang chủ', pathOrUrl: '/' },
       { label: 'Writing Task 1', pathOrUrl: '/writing/task-1' },

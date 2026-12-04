@@ -58,7 +58,7 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-[var(--bg)] px-4 py-10">
+    <div className="lh-fade-in flex min-h-[100dvh] items-center justify-center bg-[var(--bg)] px-4 py-10">
       <div className="lh-card w-full max-w-md p-6 sm:p-8">
         <div className="flex items-center gap-3">
           <img src="/icons/logo.svg" alt="" width={40} height={40} className="rounded-xl" />

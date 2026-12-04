@@ -23,9 +23,9 @@ LifeHub là trung tâm quản lý hệ sinh thái ứng dụng web cá nhân dà
 | LingoWild | `Nguyen-XuanTung/Pokemon` | `develop/lingowild` / `main` | GitHub Pages | PRODUCTION HEALTHY | `https://nguyen-xuantung.github.io/Pokemon/` |
 | SystemLab | `Nguyen-XuanTung/SystemLab` | `main` | GitHub Pages | PRODUCTION HEALTHY | `https://nguyen-xuantung.github.io/SystemLab/` |
 | Học AI with Tùng | `Nguyen-XuanTung/LearnAIWithTung` | `main` | GitHub Pages | PRODUCTION HEALTHY | `https://nguyen-xuantung.github.io/LearnAIWithTung/` |
-| HanPath | `Nguyen-XuanTung/HanPath` | `main` | Cloudflare Workers Free | PRODUCTION HEALTHY | `https://hanpath.hanpath.workers.dev/` |
-| LifeHub | `Nguyen-XuanTung/LifeHub` | `main` | Cloudflare Workers Free + D1 Free | PRODUCTION DEPLOYED / IOS DEVICE VERIFICATION PENDING | `https://lifehub.hanpath.workers.dev/` |
-| IELTSPathway | `Nguyen-XuanTung/IELTSPathway` | `main` | Node/Express + Turso | DEPLOYMENT BLOCKED | Chưa cấu hình (thiếu Render deploy hook và Turso credentials) |
+| HanPath | `Nguyen-XuanTung/HanPath` | `main` | Cloudflare Workers Free | PRODUCTION HEALTHY (CI fixed `b80fa88`) | `https://hanpath.hanpath.workers.dev/` |
+| LifeHub | `Nguyen-XuanTung/LifeHub` | `main` | Cloudflare Workers Free + D1 Free | PRODUCTION VERIFIED / IOS DEVICE ACCEPTANCE PENDING | `https://lifehub.hanpath.workers.dev/` |
+| IELTSPathway | `Nguyen-XuanTung/IELTSPathway` | `main` | Cloudflare Workers Free + D1 Free | PRODUCTION DEPLOYED / AUTH SECRETS PENDING | `https://ielts-pathway.hanpath.workers.dev/` |
 
 ## Tính năng đã triển khai
 
@@ -87,5 +87,6 @@ Hướng dẫn triển khai và cấu hình Google OAuth xem tại [docs/DEPLOYM
 ## Giới hạn hiện tại
 
 - Trên iOS, thông báo Web Push chỉ hoạt động khi người dùng thêm LifeHub vào Màn hình chính và mở từ biểu tượng đó.
-- Cron Trigger miễn phí của Cloudflare chạy tối đa 1 lần mỗi phút với độ trễ vài giây và không tự retry nếu invocation lỗi; Worker đã gắn `MAX_DELIVERIES_PER_TICK = 3` để nằm trong ngưỡng CPU 10 ms/lần chạy.
+- Cron Trigger miễn phí của Cloudflare chạy tối đa 1 lần mỗi phút (`* * * * *`) với độ trễ vài giây và không tự retry nếu invocation lỗi; Worker đã gắn `MAX_DELIVERIES_PER_TICK = 3` để nằm trong ngưỡng CPU 10 ms/lần chạy (telemetry production thực tế đo được `cpuTime = 3 ms`, `wallTime = 435 ms`, `outcome = ok`).
+- Môi trường trình duyệt tự động không thể vượt qua khối bảo vệ đăng nhập Google tại `accounts.google.com`, nên chủ sở hữu cần tạo OAuth Client một lần trên Google Cloud Console và nạp `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` bằng Wrangler secret.
 - Thông báo push thực tế trên iPhone vật lý đang ở trạng thái chờ nghiệm thu thủ công bởi chủ sở hữu.

@@ -319,7 +319,7 @@ export function AppsPage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="lh-fade-in space-y-5">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -459,7 +459,7 @@ export function AppsPage() {
             return (
               <article
                 key={app.id}
-                className="lh-card flex flex-col justify-between p-4"
+                className="lh-card lh-card-hover flex flex-col justify-between p-4"
               >
                 <div>
                   <div className="flex items-start justify-between gap-3">

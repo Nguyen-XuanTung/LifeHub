@@ -55,7 +55,7 @@ export function NotificationHandoffPage() {
   }
 
   return (
-    <div className="mx-auto max-w-lg py-4">
+    <div className="lh-fade-in mx-auto max-w-lg py-4">
       <div className="lh-card p-6">
         {errorMsg ? (
           <div className="space-y-4">

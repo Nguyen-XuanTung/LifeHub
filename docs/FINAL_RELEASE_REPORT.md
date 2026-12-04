@@ -1,8 +1,8 @@
 # Báo cáo phát hành cuối cùng (Final Release Report)
 
-Trạng thái phát hành hiện tại: **PRODUCTION DEPLOYED / IOS DEVICE VERIFICATION PENDING**
+Trạng thái phát hành hiện tại: **PRODUCTION VERIFIED / IOS DEVICE ACCEPTANCE PENDING**
 
-Chưa gắn nhãn `RELEASE READY` vì còn hai bước nghiệm thu thủ công do chủ sở hữu thực hiện trên trình duyệt/thiết bị cá nhân: cấu hình Google OAuth Client ID/Secret trên Cloudflare Worker và kiểm thử Web Push thực tế trên iPhone vật lý.
+Chưa gắn nhãn `RELEASE READY` vì còn các bước nghiệm thu thủ công bởi chủ sở hữu: tạo Google OAuth Client ID/Secret cho LifeHub (sandbox trình duyệt tự động bị chặn đăng nhập tại `https://accounts.google.com`), nạp thông tin đăng nhập cho IELTSPathway trên Cloudflare Worker, và xác nhận nhận Web Push trên iPhone vật lý.
 
 ## 1. Tổng hợp hệ sinh thái 6 dự án
 
@@ -11,33 +11,44 @@ Chưa gắn nhãn `RELEASE READY` vì còn hai bước nghiệm thu thủ công 
 | LingoWild | `Nguyen-XuanTung/Pokemon` | `develop/lingowild` / `main` | GitHub Pages | `https://nguyen-xuantung.github.io/Pokemon/` | PRODUCTION HEALTHY | 0 đồng |
 | SystemLab | `Nguyen-XuanTung/SystemLab` | `main` | GitHub Pages | `https://nguyen-xuantung.github.io/SystemLab/` | PRODUCTION HEALTHY | 0 đồng |
 | Học AI with Tùng | `Nguyen-XuanTung/LearnAIWithTung` | `main` | GitHub Pages | `https://nguyen-xuantung.github.io/LearnAIWithTung/` | PRODUCTION HEALTHY | 0 đồng |
-| HanPath | `Nguyen-XuanTung/HanPath` | `main` | Cloudflare Workers Free | `https://hanpath.hanpath.workers.dev/` | PRODUCTION HEALTHY | 0 đồng |
-| LifeHub | `Nguyen-XuanTung/LifeHub` | `main` | Cloudflare Workers Free + D1 Free | `https://lifehub.hanpath.workers.dev/` | PRODUCTION DEPLOYED / IOS DEVICE VERIFICATION PENDING | 0 đồng |
-| IELTSPathway | `Nguyen-XuanTung/IELTSPathway` | `main` | Render Free + Turso Free | Chưa cấu hình | DEPLOYMENT BLOCKED | 0 đồng (dự kiến) |
+| HanPath | `Nguyen-XuanTung/HanPath` | `main` | Cloudflare Workers Free | `https://hanpath.hanpath.workers.dev/` | PRODUCTION HEALTHY (CI fixed `b80fa88`, run `47322969355`) | 0 đồng |
+| IELTSPathway | `Nguyen-XuanTung/IELTSPathway` | `main` | Cloudflare Workers Free + D1 Free | `https://ielts-pathway.hanpath.workers.dev/` | PRODUCTION DEPLOYED / AUTH SECRETS PENDING | 0 đồng |
+| LifeHub | `Nguyen-XuanTung/LifeHub` | `main` | Cloudflare Workers Free + D1 Free | `https://lifehub.hanpath.workers.dev/` | PRODUCTION VERIFIED / IOS DEVICE ACCEPTANCE PENDING | 0 đồng |
 
-## 2. Phạm vi đã hoàn thành trên LifeHub
+## 2. Phạm vi đã hoàn thành
 
-- Đầy đủ các màn hình: `Hôm nay`, `Ứng dụng`, `Công việc và dự án`, `Lịch`, `Thống kê`, `Cài đặt`, `Đăng nhập`, `Trung tâm phát triển` (tùy chọn) và `/open/reminder/:occurrenceId`.
-- Hệ thống quản lý công việc hoàn chỉnh (`/tasks`): Inbox, Hôm nay, Sắp tới, Quá hạn, Tất cả, Đã hoàn thành, Dự án/Lĩnh vực, Lưu trữ; xem Danh sách hoặc Kanban; bước nhỏ (subtasks), sắp xếp lại thứ tự, thao tác hàng loạt và đồng bộ một nguồn chân lý giữa Task, Reminder và Calendar Event.
-- Hộp Ghi nhận nhanh tiếng Việt (phím `N`) và Bảng lệnh tìm kiếm hợp nhất (`Ctrl+K` / nút tìm kiếm).
-- Hỗ trợ Light/Dark mode, responsive từ `320px` đến `1440px` và hướng ngang, Dexie v2 offline cache + outbox sync, ICS import/export và JSON backup/restore.
-- Triển khai thực tế lên Cloudflare Workers Free (`https://lifehub.hanpath.workers.dev`), tạo remote D1 `lifehub-db` (`c31fe445-7f4c-4a3d-a367-83efa4f10a57`), chạy migration `0001` đến `0003`, kích hoạt Cron `* * * * *`, nạp 4 secret (`OWNER_EMAIL`, `VAPID_SUBJECT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`) và áp dụng security headers trên cả API lẫn static assets (`public/_headers`).
+### LifeHub (`https://lifehub.hanpath.workers.dev/`)
+
+- Đầy đủ các màn hình: `Hôm nay`, `Ứng dụng`, `Công việc và dự án`, `Lịch`, `Thống kê`, `Cài đặt`, `Đăng nhập`, `Trung tâm phát triển` và `/open/reminder/:occurrenceId`, bổ sung đồng bộ chuyển cảnh `lh-fade-in` và phản hồi chạm cảm ứng tôn trọng `prefers-reduced-motion`.
+- Hệ thống quản lý công việc (`/tasks`): Inbox, Hôm nay, Sắp tới, Quá hạn, Tất cả, Đã hoàn thành, Dự án/Lĩnh vực, Lưu trữ; Danh sách và Kanban; bước nhỏ (subtasks), sắp xếp lại thứ tự, thao tác hàng loạt, liên kết đồng bộ Task/Reminder/Calendar Event.
+- Bộ khởi chạy nhanh đã liên kết đầy đủ 5/5 website hệ sinh thái gồm URL mới của `IELTSPathway`.
+- Hạ tầng Cloudflare Workers Free + D1 `lifehub-db` (`c31fe445-7f4c-4a3d-a367-83efa4f10a57`), migration `0001` đến `0003`, 4 secret (`OWNER_EMAIL`, `VAPID_SUBJECT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`), Cron Trigger `* * * * *` và security headers đầy đủ trên cả `/api/*` lẫn `public/_headers`.
+- Telemetry Cron Trigger production thực tế thu qua `npx wrangler tail lifehub --format json`: `cron = "* * * * *"`, `scheduledTime = 1796383856000`, `outcome = "ok"`, `exceptions = []`, `cpuTime = 3 ms`, `wallTime = 435 ms`.
+
+### HanPath CI Fix (`Nguyen-XuanTung/HanPath`)
+
+- Xử lý xung đột peer dependency giữa `vitest@^3.0.7` và `@cloudflare/workers-utils` (`wrangler@4.171.0`) trong `package-lock.json` bằng cách cập nhật `vitest@^4.1.12` (commit `b80fa88`).
+- GitHub Actions workflow `47322969355` hoàn tất `success` (cả job `Validate, Test, Build, and E2E` và `Deploy to Cloudflare Workers Free`), `https://hanpath.hanpath.workers.dev/api/health` trả `200 OK`.
+
+### IELTSPathway (`https://ielts-pathway.hanpath.workers.dev/`)
+
+- Triển khai trên Cloudflare Workers Free và D1 Free `ielts-pathway-db` (`07868a2b-4da5-4871-84c0-c4e4e4df823e`, khu vực APAC, kích thước ~24.8 MB).
+- Nạp thành công schema cùng `8,695` `content_items`, `3,824` chỉ mục tìm kiếm `content_fts` và `3` `content_meta`; đã cấu hình `SESSION_SECRET` và chế độ fail-closed `AUTH_REQUIRED="true"`.
+- Trạng thái xác minh live: `GET /api/health` -> `200` (`mode: "cloudflare_d1"`), `GET /api/auth/status` -> `200`, `GET /api/learning/dashboard` -> `503` fail-closed khi chưa đặt `AUTH_USERNAME` và `AUTH_PASSWORD_HASH`, `GET /` và `GET /reading` -> `200` kèm header bảo mật.
+- Ghi chú minh bạch: quá trình commit/push trong thư mục local `ielts` đã được tạm dừng vì phát hiện một phiên làm việc khác đang chỉnh sửa đồng thời các tệp bên trong thư mục đó; bản đã deploy trên Cloudflare Worker hoạt động độc lập và đã được kiểm chứng live.
 
 ## 3. Hạng mục còn lại cần chủ sở hữu thực hiện
 
 1. **Google OAuth cho LifeHub Production**:
-   - Tạo Web OAuth Client trong Google Cloud Console với `Authorized JavaScript origins = https://lifehub.hanpath.workers.dev` và `Authorized redirect URIs = https://lifehub.hanpath.workers.dev/api/auth/google/callback`.
-   - Chạy `npx wrangler secret put GOOGLE_CLIENT_ID` và `npx wrangler secret put GOOGLE_CLIENT_SECRET`.
-2. **Nghiệm thu iPhone thật**: thực hiện đủ 8 bước trong [docs/IPHONE_SETUP_VI.md](IPHONE_SETUP_VI.md) trên `https://lifehub.hanpath.workers.dev`.
-3. **IELTSPathway (tùy chọn khi sẵn sàng deploy)**: thiết lập Render Free deploy hook và Turso Free database secrets rồi chạy deploy trên repository `IELTSPathway`.
+   - Tạo Web OAuth Client trong Google Cloud Console (`LifeHub`, `https://lifehub.hanpath.workers.dev`, redirect `https://lifehub.hanpath.workers.dev/api/auth/google/callback`, scope `openid email profile`).
+   - Nạp secret lên Worker LifeHub: `npx wrangler secret put GOOGLE_CLIENT_ID` và `npx wrangler secret put GOOGLE_CLIENT_SECRET`.
+2. **Tài khoản đăng nhập cho IELTSPathway trên Cloudflare Worker**:
+   - Chạy `npm run auth:hash-password -- --pbkdf2` trong thư mục `ielts`, sau đó nạp `AUTH_USERNAME` và `AUTH_PASSWORD_HASH` lên Worker `ielts-pathway` bằng `npx wrangler secret put`.
+3. **Nghiệm thu iPhone thật**: thực hiện đủ 8 bước trong [docs/IPHONE_SETUP_VI.md](IPHONE_SETUP_VI.md) trên `https://lifehub.hanpath.workers.dev`.
 
-## 4. Bằng chứng kiểm thử sau thay đổi cuối cùng
+## 4. Tóm tắt kiểm thử
 
-- `npm run lint`: PASS (0 lỗi, 0 cảnh báo).
-- `npm run typecheck`: PASS (`tsconfig.app.json` và `tsconfig.worker.json`).
-- `npm run test:unit`: PASS (2 tệp, 19/19 test đạt).
-- `npm run test:integration`: PASS (1 tệp, 7/7 test đạt trên D1 cục bộ).
-- `npm run build`: PASS (entry JS 106.29 kB gzip, CSS 7.36 kB gzip, SW 1.30 kB gzip).
-- `npm run test:e2e`: PASS (`chromium-mobile`, `chromium-desktop` và `webkit-mobile` WebKit 27.2 đều đạt, 0 tràn ngang trên toàn bộ viewport từ `320px` đến `1440px`).
-- `node scripts/verify-ecosystem-live.mjs`: PASS trên cả 5 website đang live (`LingoWild`, `SystemLab`, `LearnAIWithTung`, `HanPath`, `LifeHub`) ở 1280x800 và 390x844.
-- `npm audit --audit-level=high`: 0 lỗ hổng trên cả devDependencies lẫn runtime dependencies.
+- `npm run lint`, `npm run typecheck`, `npm run test:unit`, `npm run test:integration`, `npm run build`: PASS toàn bộ sau lần chỉnh sửa cuối.
+- `npm run test:e2e`: PASS trên cả 3 project tách riêng (`mobile.spec.ts`, `desktop.spec.ts`, `webkit.spec.ts`) với **0 test bị skip**.
+- `node scripts/verify-ecosystem-live.mjs`: PASS `20/20` lượt kiểm tra trên cả 6 website production ở desktop (`1280x800`) và mobile (`390x844`), 0 lỗi console, 0 ảnh hỏng, 0 tràn ngang.
+- `npm audit --audit-level=high`: 0 lỗ hổng bảo mật mức cao trở lên.

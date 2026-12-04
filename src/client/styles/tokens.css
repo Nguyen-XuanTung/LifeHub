@@ -145,6 +145,10 @@ body {
     background-color: var(--primary-hover);
   }
 
+  .lh-btn-primary:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+
   .lh-btn-primary:disabled {
     opacity: 0.55;
     cursor: not-allowed;
@@ -164,11 +168,15 @@ body {
     font-size: 14px;
     border: 1px solid var(--border);
     cursor: pointer;
-    transition: background-color 140ms ease, border-color 140ms ease;
+    transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
   }
 
   .lh-btn-secondary:hover {
     border-color: var(--border-strong);
+  }
+
+  .lh-btn-secondary:active:not(:disabled) {
+    transform: scale(0.985);
   }
 
   .lh-input {

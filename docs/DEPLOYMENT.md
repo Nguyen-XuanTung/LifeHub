@@ -32,19 +32,19 @@ node scripts/generate-vapid.mjs
 
 Không lưu private key vào tệp cấu hình được commit lên Git. Chỉ nạp các giá trị bí mật bằng `wrangler secret put`.
 
-## 4. Cấu hình Google OAuth (bước thủ công bắt buộc)
+## 4. Cấu hình Google OAuth (bước thủ công do sandbox trình duyệt chặn đăng nhập Google)
 
-Google Cloud CLI hiện không hỗ trợ tạo Web OAuth Client trực tiếp qua dòng lệnh cho màn hình xác nhận cá nhân. Thực hiện một lần trong Google Cloud Console (project `gen-lang-client-0866303895` hoặc project của bạn):
+Google Cloud CLI hiện không hỗ trợ tạo Web OAuth Client trực tiếp qua dòng lệnh cho màn hình xác nhận cá nhân, và trình duyệt tự động bị chính sách sandbox chặn truy cập `https://accounts.google.com`. Thực hiện một lần trong Google Cloud Console đang đăng nhập trên Chrome cá nhân:
 
-1. Vào **Google Auth Platform > Audience** (hoặc **OAuth consent screen**), đảm bảo ở chế độ Testing có thêm email test `nguyenxuantung17032006@gmail.com`.
+1. Vào **Google Auth Platform > Branding** và **Audience**, đặt tên ứng dụng `LifeHub`; ưu tiên chế độ **Personal Mode** (hoặc **External Testing** kèm email thử nghiệm `nguyenxuantung17032006@gmail.com`).
 2. Vào **Google Auth Platform > Clients > Create client** (hoặc **APIs & Services > Credentials > Create Credentials > OAuth client ID**).
-3. Chọn **Application type**: `Web application`.
-4. Nhập **Name**: `LifeHub Production`.
-5. Trong **Authorized JavaScript origins**, thêm:
+3. Chọn **Application type**: `Web application`, **Name**: `LifeHub`.
+4. Trong **Authorized JavaScript origins**, thêm:
    `https://lifehub.hanpath.workers.dev`
-6. Trong **Authorized redirect URIs**, thêm:
+5. Trong **Authorized redirect URIs**, thêm:
    `https://lifehub.hanpath.workers.dev/api/auth/google/callback`
-7. Lưu lại `Client ID` và `Client secret`, rồi nạp lên Worker bằng hai lệnh sau:
+6. Chỉ sử dụng các scope tối thiểu `openid`, `email`, `profile`.
+7. Lưu lại `Client ID` và `Client secret`, rồi nạp lên Worker bằng hai lệnh sau (không in giá trị secret ra chat hoặc lưu vào Git):
 
 ```bash
 npx wrangler secret put GOOGLE_CLIENT_ID
@@ -59,16 +59,24 @@ Các secret cần có trên Worker `lifehub`:
 
 Không đặt `AUTH_DEV_BYPASS_ENABLED` trong môi trường production.
 
-## 6. Build, Deploy và kiểm tra lại với IELTSPathway
+## 6. Build, Deploy và trạng thái 5 website còn lại
 
-Lệnh triển khai chuẩn:
+Lệnh triển khai chuẩn cho LifeHub:
 
 ```bash
 npm run build
 npx wrangler deploy
 ```
 
-Ghi chú hệ sinh thái: bốn dự án web còn lại (`HanPath`, `LingoWild`, `SystemLab`, `Học AI with Tùng`) đã hoạt động ổn định và miễn phí. Riêng `IELTSPathway` (`Nguyen-XuanTung/IELTSPathway`) đang ở trạng thái **DEPLOYMENT BLOCKED** do thiếu các biến môi trường bí mật cho Render Free (`RENDER_DEPLOY_HOOK_URL`) và cơ sở dữ liệu Turso Free (`TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `SESSION_SECRET`).
+Ghi chú hệ sinh thái (toàn bộ chi phí 0 đồng/tháng):
+- `LingoWild`, `SystemLab`, `Học AI with Tùng`: chạy ổn định trên GitHub Pages.
+- `HanPath`: đã sửa xung đột `vitest` lockfile (commit `b80fa88`) và chạy khỏe trên Cloudflare Workers Free (`https://hanpath.hanpath.workers.dev/`).
+- `IELTSPathway`: đã triển khai lên Cloudflare Workers Free + D1 Free (`https://ielts-pathway.hanpath.workers.dev/`), cơ sở dữ liệu `ielts-pathway-db` (`07868a2b-4da5-4871-84c0-c4e4e4df823e`) đã nạp đủ `8,695` học liệu và `3,824` bản ghi tìm kiếm FTS5 cùng `SESSION_SECRET`. Để mở đăng nhập cá nhân trên Worker `ielts-pathway`, chạy `npm run auth:hash-password -- --pbkdf2` trong thư mục `ielts` và nạp:
+
+```bash
+npx wrangler secret put AUTH_USERNAME
+npx wrangler secret put AUTH_PASSWORD_HASH
+```
 
 ## 7. Kiểm tra khói sau triển khai (Smoke Test)
 
@@ -79,7 +87,8 @@ Kiểm tra nhanh trên `https://lifehub.hanpath.workers.dev`:
 3. `GET /api/apps` và `GET /api/tasks` trả về `401 Unauthorized` (xác nhận fail-closed).
 4. `POST /api/auth/dev-login` trả về `403 Forbidden` (xác nhận dev login đã khóa ở production).
 5. `GET /manifest.webmanifest` và `GET /sw.js` trả về `200 OK`.
-6. Sau khi nạp `GOOGLE_CLIENT_ID` và `GOOGLE_CLIENT_SECRET`, đăng nhập Google OAuth và thực hiện danh sách kiểm tra iPhone tại [docs/IPHONE_SETUP_VI.md](IPHONE_SETUP_VI.md).
+6. Cron Trigger `* * * * *` đã xác minh qua `npx wrangler tail lifehub --format json` với `outcome: "ok"`, `exceptions: []`, `cpuTime: 3 ms`, `wallTime: 435 ms`.
+7. Sau khi nạp `GOOGLE_CLIENT_ID` và `GOOGLE_CLIENT_SECRET`, đăng nhập Google OAuth và thực hiện danh sách kiểm tra iPhone tại [docs/IPHONE_SETUP_VI.md](IPHONE_SETUP_VI.md).
 
 ## 8. Quy trình hoàn tác (Rollback)
 
