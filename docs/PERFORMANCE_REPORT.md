@@ -6,17 +6,17 @@
 
 | Thành phần | Kích thước gốc | Kích thước gzip |
 | --- | --- | --- |
-| `index.html` | 1.33 kB | 0.61 kB |
-| CSS tổng (`tokens.css` + Tailwind) | 31.75 kB | 6.70 kB |
-| Entry JS chính (`index-*.js`) | 307.83 kB | 97.96 kB |
-| Vendor chunk (`react`, `react-dom`, `react-router-dom`) | 51.15 kB | 18.08 kB |
+| `index.html` | 1.33 kB | 0.62 kB |
+| CSS tổng (`tokens.css` + Tailwind) | 35.22 kB | 7.36 kB |
+| Entry JS chính (`index-*.js`) | 338.56 kB | 106.29 kB |
+| Vendor chunk (`react`, `react-dom`, `react-router-dom`) | 52.01 kB | 18.41 kB |
 | Storage chunk (`dexie`, `zod`) | 193.13 kB | 59.14 kB |
-| Các màn hình lazy-load (`Apps`, `Calendar`, `Analytics`, `Settings`, `Developer`, `Handoff`) | 3.18 đến 24.52 kB/màn hình | 1.29 đến 6.43 kB/màn hình |
+| Các màn hình lazy-load (`Apps`, `Tasks`, `Calendar`, `Analytics`, `Settings`, `Developer`, `Handoff`) | 4.13 đến 31.93 kB/màn hình | 1.53 đến 7.96 kB/màn hình |
 | Service Worker (`sw.js`) | 3.49 kB | 1.30 kB |
 
 ### Thời gian tải, API và Web Push
 
-- **Thời gian khởi tạo trang trên local `wrangler dev`** (đo bằng `PerformanceNavigationTiming` trong Playwright desktop): `domContentLoadedEventEnd = 51 ms`, `loadEventEnd = 51 ms`, `GET /api/sync/pull = 35 ms`.
+- **Thời gian khởi tạo trang trên local `wrangler dev`** (đo bằng `PerformanceNavigationTiming` trong Playwright desktop): `domContentLoadedEventEnd = 46 ms`, `loadEventEnd = 46 ms`, `GET /api/sync/pull = 73 ms`.
 - **Chi phí CPU Web Push (`scripts/spike-webpush.mjs`)**: 10 lần thực hiện đầy đủ ECDH P-256 + HKDF + AES-128-GCM + ký JWT VAPID ES256 mất tổng `15.20 ms` (trung bình `1.52 ms` mỗi lần gửi). Với giới hạn `MAX_DELIVERIES_PER_TICK = 3`, tổng chi phí CPU mã hóa mỗi phút rơi vào khoảng `4.56 ms`, nằm an toàn dưới ngưỡng `10 ms` CPU của Cloudflare Workers Free.
 - **Chỉ mục truy vấn D1**: Đã kiểm tra bằng `EXPLAIN QUERY PLAN` trong integration test (`worker.test.ts`), truy vấn lấy reminder đến hạn sử dụng trực tiếp index `idx_reminders_due` thay vì quét toàn bảng.
 

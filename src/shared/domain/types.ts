@@ -16,12 +16,23 @@ export type ReminderPriority = 'low' | 'normal' | 'high';
 export type ReminderStatus = 'active' | 'paused' | 'completed' | 'archived';
 export type OccurrenceStatus = 'pending' | 'completed' | 'skipped' | 'snoozed' | 'expired';
 
+export type TaskStatus = 'inbox' | 'todo' | 'in_progress' | 'done' | 'archived';
+export type TaskPriority = 'low' | 'normal' | 'high' | 'urgent';
+export type TaskRecurrenceKind =
+  | 'none'
+  | 'daily'
+  | 'weekdays'
+  | 'weekly'
+  | 'interval_days'
+  | 'monthly_day';
+
 export type ActivitySourceType =
   | 'app_launch'
   | 'focus_timer'
   | 'self_reported'
   | 'reminder_action'
   | 'goal_checkin'
+  | 'task_action'
   | 'external_integration';
 
 export interface Category {
@@ -100,6 +111,7 @@ export interface Reminder {
   appId: string | null;
   shortcutId: string | null;
   goalId: string | null;
+  taskId?: string | null;
   title: string;
   body: string;
   scheduleKind: ScheduleKind;
@@ -142,6 +154,7 @@ export interface CalendarEvent {
   userId: string;
   appId: string | null;
   reminderId: string | null;
+  taskId?: string | null;
   title: string;
   description: string;
   eventKind: 'study' | 'deadline' | 'personal' | 'review';
@@ -160,6 +173,7 @@ export interface FocusSession {
   id: string;
   userId: string;
   appId: string | null;
+  taskId?: string | null;
   mode: 'pomodoro' | 'deep_work' | 'short_break' | 'long_break' | 'custom';
   plannedMinutes: number;
   actualSeconds: number;
@@ -185,11 +199,84 @@ export interface ActivityEvent {
 
 export interface TodayWidgetsConfig {
   pinnedApps: boolean;
+  todayTasks: boolean;
   reminders: boolean;
   upcomingEvents: boolean;
   goals: boolean;
   recentApps: boolean;
   focusQuickStart: boolean;
+}
+
+export interface Area {
+  id: string;
+  userId: string;
+  name: string;
+  description: string;
+  color: string;
+  sortOrder: number;
+  isArchived: boolean;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Project {
+  id: string;
+  userId: string;
+  areaId: string | null;
+  appId: string | null;
+  name: string;
+  description: string;
+  goalSummary: string;
+  deadlineUtc: string | null;
+  status: 'active' | 'completed' | 'archived';
+  color: string;
+  sortOrder: number;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TaskSubtask {
+  id: string;
+  userId: string;
+  taskId: string;
+  title: string;
+  isCompleted: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Task {
+  id: string;
+  userId: string;
+  projectId: string | null;
+  areaId: string | null;
+  appId: string | null;
+  shortcutId: string | null;
+  reminderId: string | null;
+  calendarEventId: string | null;
+  title: string;
+  description: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  startDate: string | null;
+  dueDate: string | null;
+  dueTime: string | null;
+  deadlineUtc: string | null;
+  estimatedMinutes: number | null;
+  recurrenceKind: TaskRecurrenceKind;
+  recurrenceWeekdays: number[];
+  recurrenceIntervalDays: number | null;
+  remindBeforeMinutes: number | null;
+  tags: string[];
+  sortOrder: number;
+  completedAt: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  subtasks?: TaskSubtask[];
 }
 
 export interface UserSettings {
@@ -232,7 +319,17 @@ export interface IntegrationConfig {
 
 export interface SyncMutation {
   mutationId: string;
-  entityType: 'application' | 'shortcut' | 'reminder' | 'event' | 'goal' | 'settings';
+  entityType:
+    | 'application'
+    | 'shortcut'
+    | 'reminder'
+    | 'event'
+    | 'goal'
+    | 'settings'
+    | 'area'
+    | 'project'
+    | 'task'
+    | 'subtask';
   operation: 'upsert' | 'delete';
   entityId: string;
   baseVersion: number | null;

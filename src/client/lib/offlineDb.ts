@@ -2,12 +2,15 @@ import Dexie, { type Table } from 'dexie';
 import type {
   Application,
   ApplicationShortcut,
+  Area,
   CalendarEvent,
   Category,
   FocusSession,
   Goal,
+  Project,
   Reminder,
   SyncMutation,
+  Task,
   UserSettings,
 } from '@shared/domain/types';
 
@@ -28,6 +31,9 @@ class LifeHubOfflineDb extends Dexie {
   calendarEvents!: Table<CalendarEvent, string>;
   goals!: Table<Goal, string>;
   focusSessions!: Table<FocusSession, string>;
+  areas!: Table<Area, string>;
+  projects!: Table<Project, string>;
+  tasks!: Table<Task, string>;
   settings!: Table<UserSettings, string>;
   outbox!: Table<OutboxMutation, number>;
   meta!: Table<SnapshotMeta, string>;
@@ -46,6 +52,21 @@ class LifeHubOfflineDb extends Dexie {
       outbox: '++id, mutationId, entityType, entityId',
       meta: 'key',
     });
+    this.version(2).stores({
+      categories: 'id, slug, sortOrder',
+      applications: 'id, categoryId, sortOrder, isPinned, isArchived',
+      shortcuts: 'id, appId, sortOrder',
+      reminders: 'id, appId, status, nextRunUtc',
+      calendarEvents: 'id, startUtc, status',
+      goals: 'id, isActive',
+      focusSessions: 'id, status, startedAt',
+      areas: 'id, sortOrder, isArchived',
+      projects: 'id, areaId, appId, status, sortOrder',
+      tasks: 'id, projectId, areaId, appId, status, priority, dueDate, sortOrder',
+      settings: 'userId',
+      outbox: '++id, mutationId, entityType, entityId',
+      meta: 'key',
+    });
   }
 }
 
@@ -58,6 +79,9 @@ export async function saveOfflineSnapshot(snapshot: {
   reminders: Reminder[];
   calendarEvents: CalendarEvent[];
   goals: Goal[];
+  areas?: Area[];
+  projects?: Project[];
+  tasks?: Task[];
   settings: UserSettings;
 }): Promise<void> {
   await offlineDb.transaction(
@@ -69,6 +93,9 @@ export async function saveOfflineSnapshot(snapshot: {
       offlineDb.reminders,
       offlineDb.calendarEvents,
       offlineDb.goals,
+      offlineDb.areas,
+      offlineDb.projects,
+      offlineDb.tasks,
       offlineDb.settings,
       offlineDb.meta,
     ],
@@ -80,6 +107,9 @@ export async function saveOfflineSnapshot(snapshot: {
         offlineDb.reminders.clear(),
         offlineDb.calendarEvents.clear(),
         offlineDb.goals.clear(),
+        offlineDb.areas.clear(),
+        offlineDb.projects.clear(),
+        offlineDb.tasks.clear(),
         offlineDb.settings.clear(),
       ]);
 
@@ -89,6 +119,9 @@ export async function saveOfflineSnapshot(snapshot: {
       if (snapshot.reminders.length) await offlineDb.reminders.bulkPut(snapshot.reminders);
       if (snapshot.calendarEvents.length) await offlineDb.calendarEvents.bulkPut(snapshot.calendarEvents);
       if (snapshot.goals.length) await offlineDb.goals.bulkPut(snapshot.goals);
+      if (snapshot.areas?.length) await offlineDb.areas.bulkPut(snapshot.areas);
+      if (snapshot.projects?.length) await offlineDb.projects.bulkPut(snapshot.projects);
+      if (snapshot.tasks?.length) await offlineDb.tasks.bulkPut(snapshot.tasks);
       await offlineDb.settings.put(snapshot.settings);
       await offlineDb.meta.put({ key: 'lastSyncedAt', value: new Date().toISOString() });
     },
@@ -102,20 +135,37 @@ export async function loadOfflineSnapshot(): Promise<{
   reminders: Reminder[];
   calendarEvents: CalendarEvent[];
   goals: Goal[];
+  areas: Area[];
+  projects: Project[];
+  tasks: Task[];
   settings: UserSettings | null;
   lastSyncedAt: string | null;
 }> {
-  const [categories, applications, shortcuts, reminders, calendarEvents, goals, settingsArr, meta] =
-    await Promise.all([
-      offlineDb.categories.orderBy('sortOrder').toArray(),
-      offlineDb.applications.orderBy('sortOrder').toArray(),
-      offlineDb.shortcuts.orderBy('sortOrder').toArray(),
-      offlineDb.reminders.toArray(),
-      offlineDb.calendarEvents.orderBy('startUtc').toArray(),
-      offlineDb.goals.toArray(),
-      offlineDb.settings.toArray(),
-      offlineDb.meta.get('lastSyncedAt'),
-    ]);
+  const [
+    categories,
+    applications,
+    shortcuts,
+    reminders,
+    calendarEvents,
+    goals,
+    areas,
+    projects,
+    tasks,
+    settingsArr,
+    meta,
+  ] = await Promise.all([
+    offlineDb.categories.orderBy('sortOrder').toArray(),
+    offlineDb.applications.orderBy('sortOrder').toArray(),
+    offlineDb.shortcuts.orderBy('sortOrder').toArray(),
+    offlineDb.reminders.toArray(),
+    offlineDb.calendarEvents.orderBy('startUtc').toArray(),
+    offlineDb.goals.toArray(),
+    offlineDb.areas.orderBy('sortOrder').toArray(),
+    offlineDb.projects.orderBy('sortOrder').toArray(),
+    offlineDb.tasks.orderBy('sortOrder').toArray(),
+    offlineDb.settings.toArray(),
+    offlineDb.meta.get('lastSyncedAt'),
+  ]);
 
   return {
     categories,
@@ -124,6 +174,9 @@ export async function loadOfflineSnapshot(): Promise<{
     reminders,
     calendarEvents,
     goals,
+    areas,
+    projects,
+    tasks,
     settings: settingsArr[0] ?? null,
     lastSyncedAt: meta?.value ?? null,
   };
@@ -138,6 +191,9 @@ export async function clearAllLocalData(): Promise<void> {
     offlineDb.calendarEvents.clear(),
     offlineDb.goals.clear(),
     offlineDb.focusSessions.clear(),
+    offlineDb.areas.clear(),
+    offlineDb.projects.clear(),
+    offlineDb.tasks.clear(),
     offlineDb.settings.clear(),
     offlineDb.outbox.clear(),
     offlineDb.meta.clear(),

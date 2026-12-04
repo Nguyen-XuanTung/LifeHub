@@ -19,22 +19,30 @@ flowchart LR
 
 ## Ranh giới module (Modular Monolith)
 
-- `src/shared/domain`: toàn bộ kiểu dữ liệu, Zod schema, thuật toán lặp nhắc nhở (`recurrence.ts`), tính giờ tập trung (`focus.ts`), tổng hợp thống kê trung thực (`analytics.ts`) và bộ phân tích/xuất ICS (`ics.ts`). Không phụ thuộc React, DOM hay Cloudflare API.
+- `src/shared/domain`: toàn bộ kiểu dữ liệu, Zod schema, thuật toán lặp nhắc nhở và công việc (`recurrence.ts`), bộ phân tích nhập nhanh tiếng Việt (`quickCapture.ts`), tính giờ tập trung (`focus.ts`), tổng hợp thống kê trung thực (`analytics.ts`) và bộ phân tích/xuất ICS (`ics.ts`). Không phụ thuộc React, DOM hay Cloudflare API.
 - `src/worker/infrastructure`: mã hóa Web Push (`webPush.ts`), xác thực Google OIDC JWKS (`googleOidc.ts`), tải metadata chống SSRF (`safeFetch.ts`) và bộ ánh xạ dữ liệu D1 (`db.ts`).
-- `src/worker/middleware`: header bảo mật CSP/HSTS (`securityHeaders.ts`), xác thực session + CSRF (`auth.ts`) và rate limiting (`rateLimit.ts`).
-- `src/worker/application`: điều phối tác vụ gửi thông báo theo lịch (`schedulerService.ts`).
-- `src/worker/routes`: tiếp nhận và kiểm tra dữ liệu cho các nhóm API (`/api/auth/*`, `/api/apps/*`, `/api/reminders/*`, `/api/push/*`, `/api/events/*`, `/api/goals/*`, `/api/focus/*`, `/api/analytics/*`, `/api/integrations/*`, `/api/backup/*`, `/api/sync/*`).
-- `src/client`: giao diện React mobile-first và desktop, bộ đệm ngoại tuyến Dexie (`offlineDb.ts`) và Service Worker (`sw.ts`).
+- `src/worker/middleware`: header bảo mật CSP/HSTS (`securityHeaders.ts`), xác thực session + CSRF (`auth.ts`) và rate limiting (`rateLimit.ts`). Tài nguyên tĩnh trên Cloudflare Assets áp dụng cùng tập header bảo mật qua `public/_headers`.
+- `src/worker/application`: điều phối tác vụ gửi thông báo theo lịch (`schedulerService.ts`) và đồng bộ một nguồn chân lý giữa công việc, nhắc nhở và lịch (`taskIntegrationService.ts`).
+- `src/worker/routes`: tiếp nhận và kiểm tra dữ liệu cho các nhóm API (`/api/auth/*`, `/api/apps/*`, `/api/tasks/*`, `/api/projects/*`, `/api/areas/*`, `/api/subtasks/*`, `/api/reminders/*`, `/api/push/*`, `/api/events/*`, `/api/goals/*`, `/api/focus/*`, `/api/analytics/*`, `/api/integrations/*`, `/api/backup/*`, `/api/sync/*`).
+- `src/client`: giao diện React mobile-first và desktop (`TodayPage`, `AppsPage`, `TasksPage`, `CalendarPage`, `AnalyticsPage`, `SettingsPage`, `QuickCaptureDialog`, `CommandPalette`), bộ đệm ngoại tuyến Dexie v2 (`offlineDb.ts`) và Service Worker (`sw.ts`).
 
 ## Mô hình dữ liệu chính
 
-Hai tệp migration [0001_initial_schema.sql](file:///c:/Users/LaptopK1/Downloads/GitHub_BengBeng/LifeHub/migrations/0001_initial_schema.sql) và [0002_integration_and_sync.sql](file:///c:/Users/LaptopK1/Downloads/GitHub_BengBeng/LifeHub/migrations/0002_integration_and_sync.sql) định nghĩa 18 bảng với khóa ngoại và chỉ mục:
+Ba tệp migration [0001_initial_schema.sql](file:///c:/Users/LaptopK1/Downloads/GitHub_BengBeng/LifeHub/migrations/0001_initial_schema.sql), [0002_integration_and_sync.sql](file:///c:/Users/LaptopK1/Downloads/GitHub_BengBeng/LifeHub/migrations/0002_integration_and_sync.sql) và [0003_tasks_projects_areas.sql](file:///c:/Users/LaptopK1/Downloads/GitHub_BengBeng/LifeHub/migrations/0003_tasks_projects_areas.sql) định nghĩa 22 bảng với khóa ngoại và chỉ mục:
 
 - Xác thực: `users`, `sessions`, `device_pair_codes`, `rate_limits`.
 - Ứng dụng: `categories`, `applications`, `application_shortcuts`.
+- Công việc và dự án: `areas`, `projects`, `tasks`, `task_subtasks` (kèm cột liên kết `task_id` trên `reminders`, `calendar_events`, `focus_sessions`).
 - Lịch và nhắc nhở: `reminders` (index `idx_reminders_due`), `reminder_occurrences` (khóa duy nhất `idempotency_key`), `push_subscriptions`, `notification_deliveries` (index `idx_deliveries_dispatch`), `calendar_events` (index `idx_events_range`).
 - Mục tiêu, tập trung và thống kê: `goals`, `goal_checkins`, `focus_sessions`, `activity_events` (index `idx_activity_time`), `user_settings`.
 - Tích hợp và đồng bộ: `integrations`, `integration_events`, `sync_idempotency`.
+
+## Đồng bộ một nguồn chân lý (Task, Reminder, Calendar)
+
+- Mỗi công việc khi bật đồng bộ nhắc nhở hoặc đưa lên lịch sẽ liên kết đúng một bản ghi `reminders` (`task_id`) và một bản ghi `calendar_events` (`task_id`). Cập nhật tiêu đề, ngày giờ hay mức ưu tiên trên công việc sẽ cập nhật tại chỗ bản ghi liên kết thay vì tạo bản sao.
+- Hoàn thành công việc không lặp sẽ đánh dấu xong sự kiện lịch và tắt (`is_enabled = 0`, `next_run_utc = NULL`) nhắc nhở liên kết để tránh thông báo thừa.
+- Hoàn thành công việc lặp (hằng ngày, ngày làm việc, hằng tuần, cách ngày, hằng tháng) tự động tính ngày hạn kế tiếp, đặt lại trạng thái bước nhỏ và cập nhật lịch nhắc kế tiếp.
+- Lưu trữ hoặc xóa dự án không làm mất công việc con (`project_id` được giữ nguyên hoặc chuyển về `NULL`).
 
 ## Cơ chế xác thực và liên kết iPhone PWA
 

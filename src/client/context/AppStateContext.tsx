@@ -2,14 +2,17 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import type {
   Application,
   ApplicationShortcut,
+  Area,
   CalendarEvent,
   Category,
   FocusSession,
   Goal,
+  Project,
   Reminder,
   ReminderOccurrence,
   SyncConflict,
   SyncMutation,
+  Task,
   ThemeMode,
   UserSettings,
 } from '@shared/domain/types';
@@ -45,10 +48,40 @@ interface AppStateContextValue {
   events: CalendarEvent[];
   goals: Goal[];
   focusSessions: FocusSession[];
+  areas: Area[];
+  projects: Project[];
+  tasks: Task[];
   settings: UserSettings | null;
   isDark: boolean;
+  quickCaptureOpen: boolean;
+  setQuickCaptureOpen: (open: boolean) => void;
+  commandPaletteOpen: boolean;
+  setCommandPaletteOpen: (open: boolean) => void;
   refreshAll: () => Promise<void>;
   enqueueOfflineMutation: (mutation: Omit<SyncMutation, 'mutationId' | 'clientTimestamp'>) => Promise<void>;
+  createTask: (input: {
+    title: string;
+    description?: string;
+    status?: Task['status'];
+    priority?: Task['priority'];
+    projectId?: string | null;
+    areaId?: string | null;
+    appId?: string | null;
+    dueDate?: string | null;
+    dueTime?: string | null;
+    estimatedMinutes?: number | null;
+    recurrenceKind?: Task['recurrenceKind'];
+    recurrenceWeekdays?: number[];
+    recurrenceIntervalDays?: number | null;
+    remindBeforeMinutes?: number | null;
+    tags?: string[];
+    createReminder?: boolean;
+    createCalendarEvent?: boolean;
+    subtasks?: Array<{ title: string; isCompleted?: boolean }>;
+  }) => Promise<Task | null>;
+  updateTask: (taskId: string, patch: Partial<Task> & { syncReminder?: boolean; syncCalendarEvent?: boolean }) => Promise<Task | null>;
+  toggleTaskComplete: (task: Task) => Promise<void>;
+  deleteTask: (taskId: string) => Promise<void>;
   flushOutbox: () => Promise<void>;
   resolveConflictKeepServer: (mutationId: string) => Promise<void>;
   applyWaitingSw: () => void;
@@ -106,7 +139,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
   const [focusSessions, setFocusSessions] = useState<FocusSession[]>([]);
+  const [areas, setAreas] = useState<Area[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
   const [settings, setSettings] = useState<UserSettings | null>(null);
+  const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [isDark, setIsDark] = useState<boolean>(() =>
     typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : false,
   );
@@ -135,6 +173,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setReminders(snap.reminders);
     setEvents(snap.calendarEvents);
     setGoals(snap.goals);
+    setAreas(snap.areas);
+    setProjects(snap.projects);
+    setTasks(snap.tasks);
     if (snap.settings) {
       setSettings(snap.settings);
       setIsDark(applyThemeToDocument(snap.settings.theme));
@@ -206,6 +247,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           reminders: Reminder[];
           calendarEvents: CalendarEvent[];
           goals: Goal[];
+          areas: Area[];
+          projects: Project[];
+          tasks: Task[];
         }>('/api/sync/pull'),
         apiFetch<{ reminders: Reminder[]; occurrences: ReminderOccurrence[] }>('/api/reminders'),
         apiFetch<{ sessions: FocusSession[] }>('/api/focus/sessions'),
@@ -218,6 +262,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setOccurrences(remRes.occurrences);
       setEvents(pullRes.calendarEvents);
       setGoals(pullRes.goals);
+      setAreas(pullRes.areas ?? []);
+      setProjects(pullRes.projects ?? []);
+      setTasks(pullRes.tasks ?? []);
       setFocusSessions(focusRes.sessions);
       if (themeGen === themeGenRef.current) {
         setSettings(pullRes.settings);
@@ -232,6 +279,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         reminders: remRes.reminders,
         calendarEvents: pullRes.calendarEvents,
         goals: pullRes.goals,
+        areas: pullRes.areas ?? [],
+        projects: pullRes.projects ?? [],
+        tasks: pullRes.tasks ?? [],
         settings: pullRes.settings,
       });
     } catch (err) {
@@ -260,9 +310,190 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         setApps((prev) =>
           prev.map((a) => (a.id === mutation.entityId ? { ...a, ...mutation.payload } : a)),
         );
+      } else if (mutation.entityType === 'task') {
+        if (mutation.operation === 'delete') {
+          setTasks((prev) => prev.filter((t) => t.id !== mutation.entityId));
+          await offlineDb.tasks.delete(mutation.entityId);
+        } else {
+          setTasks((prev) => {
+            const exists = prev.some((t) => t.id === mutation.entityId);
+            if (exists) {
+              return prev.map((t) =>
+                t.id === mutation.entityId ? ({ ...t, ...mutation.payload } as Task) : t,
+              );
+            }
+            return [mutation.payload as unknown as Task, ...prev];
+          });
+        }
       }
     },
     [],
+  );
+
+  const createTask: AppStateContextValue['createTask'] = useCallback(
+    async (input) => {
+      if (navigator.onLine) {
+        try {
+          const res = await apiFetch<{ task: Task }>('/api/tasks', {
+            method: 'POST',
+            json: input,
+          });
+          setTasks((prev) => [res.task, ...prev.filter((t) => t.id !== res.task.id)]);
+          await offlineDb.tasks.put(res.task);
+          if (input.createReminder || input.createCalendarEvent) {
+            await refreshAll();
+          }
+          return res.task;
+        } catch (err) {
+          if (err instanceof ApiError) throw err;
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      const id = crypto.randomUUID();
+      const offlineTask: Task = {
+        id,
+        userId: user?.id ?? 'offline',
+        projectId: input.projectId ?? null,
+        areaId: input.areaId ?? null,
+        appId: input.appId ?? null,
+        shortcutId: null,
+        reminderId: null,
+        calendarEventId: null,
+        title: input.title,
+        description: input.description ?? '',
+        status: input.status ?? 'todo',
+        priority: input.priority ?? 'normal',
+        startDate: null,
+        dueDate: input.dueDate ?? null,
+        dueTime: input.dueTime ?? null,
+        deadlineUtc: null,
+        estimatedMinutes: input.estimatedMinutes ?? null,
+        recurrenceKind: input.recurrenceKind ?? 'none',
+        recurrenceWeekdays: input.recurrenceWeekdays ?? [],
+        recurrenceIntervalDays: input.recurrenceIntervalDays ?? null,
+        remindBeforeMinutes: input.remindBeforeMinutes ?? null,
+        tags: input.tags ?? [],
+        sortOrder: 100,
+        completedAt: null,
+        version: 1,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        subtasks: [],
+      };
+      await offlineDb.tasks.put(offlineTask);
+      await enqueueOfflineMutation({
+        entityType: 'task',
+        operation: 'upsert',
+        entityId: id,
+        baseVersion: null,
+        payload: offlineTask as unknown as Record<string, unknown>,
+      });
+      return offlineTask;
+    },
+    [enqueueOfflineMutation, refreshAll, user?.id],
+  );
+
+  const updateTask: AppStateContextValue['updateTask'] = useCallback(
+    async (taskId, patch) => {
+      const existing = tasks.find((t) => t.id === taskId);
+      if (navigator.onLine) {
+        try {
+          const res = await apiFetch<{ task: Task }>(`/api/tasks/${taskId}`, {
+            method: 'PATCH',
+            json: patch,
+          });
+          setTasks((prev) => prev.map((t) => (t.id === taskId ? res.task : t)));
+          await offlineDb.tasks.put(res.task);
+          if (patch.syncReminder || patch.syncCalendarEvent) {
+            await refreshAll();
+          }
+          return res.task;
+        } catch (err) {
+          if (err instanceof ApiError) throw err;
+        }
+      }
+
+      if (!existing) return null;
+      const merged: Task = { ...existing, ...patch, updatedAt: new Date().toISOString() };
+      await offlineDb.tasks.put(merged);
+      await enqueueOfflineMutation({
+        entityType: 'task',
+        operation: 'upsert',
+        entityId: taskId,
+        baseVersion: existing.version,
+        payload: patch as Record<string, unknown>,
+      });
+      return merged;
+    },
+    [enqueueOfflineMutation, refreshAll, tasks],
+  );
+
+  const toggleTaskComplete: AppStateContextValue['toggleTaskComplete'] = useCallback(
+    async (task) => {
+      if (navigator.onLine) {
+        if (task.status === 'done') {
+          const res = await apiFetch<{ task: Task }>(`/api/tasks/${task.id}/reopen`, {
+            method: 'POST',
+          });
+          setTasks((prev) => prev.map((t) => (t.id === task.id ? res.task : t)));
+          await offlineDb.tasks.put(res.task);
+        } else {
+          const res = await apiFetch<{ task: Task; advancedRecurring: boolean }>(
+            `/api/tasks/${task.id}/complete`,
+            { method: 'POST' },
+          );
+          setTasks((prev) => prev.map((t) => (t.id === task.id ? res.task : t)));
+          await offlineDb.tasks.put(res.task);
+        }
+        if (task.reminderId || task.calendarEventId) {
+          await refreshAll();
+        }
+        return;
+      }
+
+      const nextStatus: Task['status'] = task.status === 'done' ? 'todo' : 'done';
+      const updated: Task = {
+        ...task,
+        status: nextStatus,
+        completedAt: nextStatus === 'done' ? new Date().toISOString() : null,
+        updatedAt: new Date().toISOString(),
+      };
+      await offlineDb.tasks.put(updated);
+      await enqueueOfflineMutation({
+        entityType: 'task',
+        operation: 'upsert',
+        entityId: task.id,
+        baseVersion: task.version,
+        payload: { status: nextStatus },
+      });
+    },
+    [enqueueOfflineMutation, refreshAll],
+  );
+
+  const deleteTask: AppStateContextValue['deleteTask'] = useCallback(
+    async (taskId) => {
+      if (navigator.onLine) {
+        try {
+          await apiFetch(`/api/tasks/${taskId}`, { method: 'DELETE' });
+          setTasks((prev) => prev.filter((t) => t.id !== taskId));
+          await offlineDb.tasks.delete(taskId);
+          return;
+        } catch (err) {
+          if (err instanceof ApiError) throw err;
+        }
+      }
+
+      const existing = tasks.find((t) => t.id === taskId);
+      await enqueueOfflineMutation({
+        entityType: 'task',
+        operation: 'delete',
+        entityId: taskId,
+        baseVersion: existing?.version ?? null,
+        payload: {},
+      });
+    },
+    [enqueueOfflineMutation, tasks],
   );
 
   const resolveConflictKeepServer = useCallback(
@@ -313,6 +544,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setEvents([]);
     setGoals([]);
     setFocusSessions([]);
+    setAreas([]);
+    setProjects([]);
+    setTasks([]);
   }, []);
 
   const applyWaitingSw = useCallback(() => {
@@ -333,9 +567,32 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+        return;
+      }
+      if (e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName?.toLowerCase() ?? '';
+        const isEditable =
+          tag === 'input' ||
+          tag === 'textarea' ||
+          tag === 'select' ||
+          Boolean(target?.isContentEditable);
+        if (!isEditable) {
+          e.preventDefault();
+          setQuickCaptureOpen(true);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('keydown', handleKeyDown);
     };
   }, [refreshAll]);
 
@@ -387,10 +644,21 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       events,
       goals,
       focusSessions,
+      areas,
+      projects,
+      tasks,
       settings,
       isDark,
+      quickCaptureOpen,
+      setQuickCaptureOpen,
+      commandPaletteOpen,
+      setCommandPaletteOpen,
       refreshAll,
       enqueueOfflineMutation,
+      createTask,
+      updateTask,
+      toggleTaskComplete,
+      deleteTask,
       flushOutbox,
       resolveConflictKeepServer,
       applyWaitingSw,
@@ -414,10 +682,19 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       events,
       goals,
       focusSessions,
+      areas,
+      projects,
+      tasks,
       settings,
       isDark,
+      quickCaptureOpen,
+      commandPaletteOpen,
       refreshAll,
       enqueueOfflineMutation,
+      createTask,
+      updateTask,
+      toggleTaskComplete,
+      deleteTask,
       flushOutbox,
       resolveConflictKeepServer,
       applyWaitingSw,

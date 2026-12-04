@@ -47,7 +47,8 @@ function todayIsoDate(tz: string): string {
 }
 
 export function CalendarPage() {
-  const { apps, events, reminders, goals, settings, refreshAll } = useAppState();
+  const { apps, events, reminders, goals, tasks, settings, refreshAll, toggleTaskComplete } =
+    useAppState();
   const tz = settings?.timezone ?? 'Asia/Ho_Chi_Minh';
 
   const [tab, setTab] = useState<CalendarTab>('agenda');
@@ -120,9 +121,15 @@ export function CalendarPage() {
     const startOffset = firstDay.getUTCDay();
     const cells: Array<{ date: string; day: number; inMonth: boolean; count: number }> = [];
     const eventCountByDay = new Map<string, number>();
+    const eventTaskIds = new Set(events.map((e) => e.taskId).filter(Boolean));
     for (const ev of events) {
       const k = new Date(ev.startUtc).toLocaleDateString('en-CA', { timeZone: tz });
       eventCountByDay.set(k, (eventCountByDay.get(k) ?? 0) + 1);
+    }
+    for (const tk of tasks) {
+      if (tk.status === 'done' || tk.status === 'archived' || !tk.dueDate) continue;
+      if (eventTaskIds.has(tk.id)) continue;
+      eventCountByDay.set(tk.dueDate, (eventCountByDay.get(tk.dueDate) ?? 0) + 1);
     }
 
     for (let i = 0; i < 35; i += 1) {
@@ -136,7 +143,24 @@ export function CalendarPage() {
       });
     }
     return cells;
-  }, [events, selectedDay, tz]);
+  }, [events, selectedDay, tasks, tz]);
+
+  const dueTasksForTab = useMemo(() => {
+    const linkedTaskIds = new Set(events.map((e) => e.taskId).filter(Boolean));
+    return tasks.filter((t) => {
+      if (t.status === 'done' || t.status === 'archived' || !t.dueDate) return false;
+      if (linkedTaskIds.has(t.id)) return false;
+      if (tab === 'deadlines') return t.priority === 'urgent' || t.priority === 'high';
+      if (tab === 'month') return t.dueDate === selectedDay;
+      if (tab === 'week') {
+        const base = new Date(`${selectedDay}T00:00:00Z`).getTime();
+        const end = base + 7 * 86_400_000;
+        const ms = Date.parse(`${t.dueDate}T00:00:00Z`);
+        return ms >= base && ms <= end;
+      }
+      return true;
+    });
+  }, [events, selectedDay, tab, tasks]);
 
   function openNewEvent() {
     setEditingEventId(null);
@@ -514,6 +538,38 @@ export function CalendarPage() {
               ))}
             </ul>
           )}
+
+          {dueTasksForTab.length > 0 ? (
+            <div className="mt-4 border-t border-[var(--border)] pt-3">
+              <div className="mb-2 text-xs font-semibold text-[var(--muted)]">
+                Công việc đến hạn ({dueTasksForTab.length})
+              </div>
+              <ul className="space-y-2">
+                {dueTasksForTab.map((tk) => (
+                  <li
+                    key={tk.id}
+                    className="flex items-center justify-between gap-2 rounded-lg bg-[var(--surface-subtle)] px-3 py-2 text-sm"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void toggleTaskComplete(tk)}
+                        aria-label={`Hoàn thành ${tk.title}`}
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-[var(--border-strong)] bg-[var(--surface)]"
+                      >
+                        <Check size={12} className="opacity-40" aria-hidden="true" />
+                      </button>
+                      <span className="truncate font-medium">{tk.title}</span>
+                    </div>
+                    <span className="tabular-nums shrink-0 text-xs text-[var(--muted)]">
+                      {tk.dueDate}
+                      {tk.dueTime ? ` ${tk.dueTime}` : ''}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </section>
 
         {/* Reminders list */}

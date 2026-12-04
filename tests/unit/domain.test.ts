@@ -8,11 +8,15 @@ import {
 import { exportEventsToIcs, parseIcsEvents } from '../../src/shared/domain/ics';
 import {
   computeNextOccurrenceUtc,
+  computeNextTaskDueDate,
   computeSnoozeTargetUtc,
+  computeTaskDeadlineUtc,
   getLocalParts,
 } from '../../src/shared/domain/recurrence';
+import { parseQuickCaptureText } from '../../src/shared/domain/quickCapture';
 import {
   UpdateAppSchema,
+  UpdateTaskSchema,
   isHttpsOnlyPublicUrl,
   isPrivateOrReservedHost,
   isValidSafeWebUrl,
@@ -438,5 +442,209 @@ describe('Focus timer, analytics, and ICS helpers', () => {
     expect(parsed).toHaveLength(1);
     expect(parsed[0]?.title).toBe('Ôn thi IELTS Writing');
     expect(parsed[0]?.startUtc).toBe('2026-12-05T12:00:00.000Z');
+  });
+});
+
+describe('Tasks, Quick Capture, Task Recurrence & Task Analytics', () => {
+  it('UpdateTaskSchema does not inject defaults over omitted fields', () => {
+    const partial = UpdateTaskSchema.parse({ title: 'Cập nhật mới' });
+    expect(partial.title).toBe('Cập nhật mới');
+    expect(partial.status).toBeUndefined();
+    expect(partial.priority).toBeUndefined();
+    expect(partial.tags).toBeUndefined();
+    expect(partial.recurrenceKind).toBeUndefined();
+  });
+
+  it('parseQuickCaptureText extracts explicit Vietnamese dates, time, priority, recurrence, app & tags without guessing ambiguous dates', () => {
+    const sampleApps = [
+      {
+        id: 'app-han',
+        userId: 'u1',
+        categoryId: null,
+        name: 'HanPath',
+        description: '',
+        url: 'https://hanpath.hanpath.workers.dev/',
+        urlConfigured: true,
+        repoUrl: null,
+        docsUrl: null,
+        iconType: 'lucide' as const,
+        iconValue: 'Languages',
+        color: '#8E4B3A',
+        tags: [],
+        isPinned: true,
+        isFavorite: false,
+        isHidden: false,
+        isArchived: false,
+        sortOrder: 1,
+        openCount: 0,
+        lastOpenedAt: null,
+        devBranch: 'main',
+        devProvider: 'Cloudflare Workers Free',
+        devVersion: null,
+        devStatus: 'active' as const,
+        devNotes: '',
+        version: 1,
+        createdAt: '',
+        updatedAt: '',
+      },
+    ];
+    const nowMs = Date.parse('2026-12-04T02:00:00Z'); // 2026-12-04 09:00 Asia/Ho_Chi_Minh
+
+    const parsed = parseQuickCaptureText(
+      'Ôn HanPath ngày mai 20:30 hằng ngày !cao #hsk #doc',
+      sampleApps,
+      'Asia/Ho_Chi_Minh',
+      nowMs,
+    );
+    expect(parsed.dueDate).toBe('2026-12-05');
+    expect(parsed.dueTime).toBe('20:30');
+    expect(parsed.priority).toBe('high');
+    expect(parsed.recurrenceKind).toBe('daily');
+    expect(parsed.matchedAppId).toBe('app-han');
+    expect(parsed.remindBeforeMinutes).toBe(10);
+    expect(parsed.tags).toEqual(['hsk', 'doc']);
+    expect(parsed.ambiguousDateNote).toBeNull();
+
+    const ambiguous = parseQuickCaptureText(
+      'Nộp báo cáo 20:00',
+      sampleApps,
+      'Asia/Ho_Chi_Minh',
+      nowMs,
+    );
+    expect(ambiguous.dueDate).toBeNull();
+    expect(ambiguous.dueTime).toBe('20:00');
+    expect(ambiguous.ambiguousDateNote).toBeTruthy();
+  });
+
+  it('computes task recurrence & task deadline accurately across calendar edges', () => {
+    expect(
+      computeNextTaskDueDate(
+        {
+          recurrenceKind: 'monthly_day',
+          dueDate: '2026-01-31',
+          recurrenceWeekdays: [],
+          recurrenceIntervalDays: null,
+        },
+        'Asia/Ho_Chi_Minh',
+        Date.parse('2026-01-31T05:00:00Z'),
+      ),
+    ).toBe('2026-02-28');
+
+    expect(computeTaskDeadlineUtc('2026-12-04', '20:00', 'Asia/Ho_Chi_Minh')).toBe(
+      '2026-12-04T13:00:00.000Z',
+    );
+  });
+
+  it('computes honest task summary, overdue counts, and per-project progress', () => {
+    const nowMs = Date.parse('2026-12-04T10:00:00Z');
+    const summary = computeAnalyticsSummary({
+      apps: [],
+      activities: [],
+      focusSessions: [],
+      occurrences: [],
+      goals: [],
+      projects: [
+        {
+          id: 'p1',
+          userId: 'u1',
+          areaId: 'a1',
+          appId: null,
+          name: 'IELTS 7.5+',
+          description: '',
+          goalSummary: '',
+          deadlineUtc: null,
+          status: 'active',
+          color: '#315C49',
+          sortOrder: 1,
+          version: 1,
+          createdAt: '',
+          updatedAt: '',
+        },
+      ],
+      areas: [
+        {
+          id: 'a1',
+          userId: 'u1',
+          name: 'Ngoại ngữ',
+          description: '',
+          color: '#315C49',
+          sortOrder: 1,
+          isArchived: false,
+          version: 1,
+          createdAt: '',
+          updatedAt: '',
+        },
+      ],
+      tasks: [
+        {
+          id: 't1',
+          userId: 'u1',
+          projectId: 'p1',
+          areaId: 'a1',
+          appId: null,
+          shortcutId: null,
+          reminderId: null,
+          calendarEventId: null,
+          title: 'Overdue Task',
+          description: '',
+          status: 'todo',
+          priority: 'high',
+          startDate: null,
+          dueDate: '2026-12-01',
+          dueTime: null,
+          deadlineUtc: null,
+          estimatedMinutes: 30,
+          recurrenceKind: 'none',
+          recurrenceWeekdays: [],
+          recurrenceIntervalDays: null,
+          remindBeforeMinutes: null,
+          tags: [],
+          sortOrder: 1,
+          completedAt: null,
+          version: 1,
+          createdAt: '',
+          updatedAt: '',
+        },
+        {
+          id: 't2',
+          userId: 'u1',
+          projectId: 'p1',
+          areaId: 'a1',
+          appId: null,
+          shortcutId: null,
+          reminderId: null,
+          calendarEventId: null,
+          title: 'Done Task',
+          description: '',
+          status: 'done',
+          priority: 'normal',
+          startDate: null,
+          dueDate: '2026-12-04',
+          dueTime: null,
+          deadlineUtc: null,
+          estimatedMinutes: 30,
+          recurrenceKind: 'none',
+          recurrenceWeekdays: [],
+          recurrenceIntervalDays: null,
+          remindBeforeMinutes: null,
+          tags: [],
+          sortOrder: 2,
+          completedAt: '2026-12-04T08:00:00.000Z',
+          version: 1,
+          createdAt: '',
+          updatedAt: '',
+        },
+      ],
+      timezone: 'Asia/Ho_Chi_Minh',
+      nowUtcMs: nowMs,
+    });
+
+    expect(summary.tasksTotalActive).toBe(1);
+    expect(summary.tasksCompletedCount).toBe(1);
+    expect(summary.tasksOverdueCount).toBe(1);
+    expect(summary.taskCompletionRatePercent).toBe(50);
+    expect(summary.tasksByProject[0]?.done).toBe(1);
+    expect(summary.tasksByProject[0]?.overdue).toBe(1);
+    expect(summary.tasksByArea[0]?.name).toBe('Ngoại ngữ');
   });
 });

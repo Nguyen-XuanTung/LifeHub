@@ -13,11 +13,14 @@ import {
   getOrCreateUserSettings,
   mapActivityRow,
   mapApplicationRow,
+  mapAreaRow,
   mapCalendarEventRow,
   mapFocusSessionRow,
   mapGoalRow,
   mapOccurrenceRow,
+  mapProjectRow,
 } from '../infrastructure/db';
+import { hydrateTasksWithSubtasks } from '../application/taskIntegrationService';
 import { errorResponse, jsonResponse } from '../middleware/securityHeaders';
 
 export async function handlePlannerAndAnalyticsRoutes(
@@ -312,6 +315,7 @@ export async function handlePlannerAndAnalyticsRoutes(
     const parsed = z
       .object({
         appId: z.string().max(64).nullable().optional(),
+        taskId: z.string().max(64).nullable().optional(),
         mode: z.enum(['pomodoro', 'deep_work', 'short_break', 'long_break', 'custom']).default('pomodoro'),
         plannedMinutes: z.number().int().min(1).max(240).default(25),
         note: z.string().trim().max(200).default(''),
@@ -324,13 +328,14 @@ export async function handlePlannerAndAnalyticsRoutes(
     const id = crypto.randomUUID();
     await env.DB.prepare(
       `INSERT INTO focus_sessions
-       (id, user_id, app_id, mode, planned_minutes, status, started_at, note, created_at)
-       VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?)`,
+       (id, user_id, app_id, task_id, mode, planned_minutes, status, started_at, note, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?)`,
     )
       .bind(
         id,
         auth.userId,
         parsed.data.appId ?? null,
+        parsed.data.taskId ?? null,
         parsed.data.mode,
         parsed.data.plannedMinutes,
         nowIso,
@@ -449,7 +454,7 @@ export async function handlePlannerAndAnalyticsRoutes(
     const nowMs = Date.now();
     const cutoff90d = new Date(nowMs - 90 * 86_400_000).toISOString();
 
-    const [appsRes, actRes, focusRes, occRes, goalsRes] = await Promise.all([
+    const [appsRes, actRes, focusRes, occRes, goalsRes, tasksRes, projectsRes, areasRes] = await Promise.all([
       env.DB.prepare('SELECT * FROM applications WHERE user_id = ?').bind(auth.userId).all<Record<string, unknown>>(),
       env.DB.prepare('SELECT * FROM activity_events WHERE user_id = ? AND occurred_at >= ?')
         .bind(auth.userId, cutoff90d)
@@ -461,6 +466,9 @@ export async function handlePlannerAndAnalyticsRoutes(
         .bind(auth.userId, cutoff90d)
         .all<Record<string, unknown>>(),
       env.DB.prepare('SELECT * FROM goals WHERE user_id = ?').bind(auth.userId).all<Record<string, unknown>>(),
+      env.DB.prepare('SELECT * FROM tasks WHERE user_id = ?').bind(auth.userId).all<Record<string, unknown>>(),
+      env.DB.prepare('SELECT * FROM projects WHERE user_id = ?').bind(auth.userId).all<Record<string, unknown>>(),
+      env.DB.prepare('SELECT * FROM areas WHERE user_id = ?').bind(auth.userId).all<Record<string, unknown>>(),
     ]);
 
     const goalsWithProgress = await Promise.all(
@@ -476,12 +484,16 @@ export async function handlePlannerAndAnalyticsRoutes(
       }),
     );
 
+    const hydratedTasks = await hydrateTasksWithSubtasks(env.DB, auth.userId, tasksRes.results);
     const summary = computeAnalyticsSummary({
       apps: appsRes.results.map((r) => mapApplicationRow(r)),
       activities: actRes.results.map(mapActivityRow),
       focusSessions: focusRes.results.map(mapFocusSessionRow),
       occurrences: occRes.results.map(mapOccurrenceRow),
       goals: goalsWithProgress,
+      tasks: hydratedTasks,
+      projects: projectsRes.results.map(mapProjectRow),
+      areas: areasRes.results.map(mapAreaRow),
       timezone: settings.timezone,
       nowUtcMs: nowMs,
     });

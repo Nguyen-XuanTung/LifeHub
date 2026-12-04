@@ -15,7 +15,7 @@
     {
       "binding": "DB",
       "database_name": "lifehub-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "c31fe445-7f4c-4a3d-a367-83efa4f10a57",
       "migrations_dir": "migrations"
     }
   ],

@@ -272,6 +272,7 @@ export const SettingsUpdateSchema = z.object({
   todayWidgets: z
     .object({
       pinnedApps: z.boolean(),
+      todayTasks: z.boolean().default(true),
       reminders: z.boolean(),
       upcomingEvents: z.boolean(),
       goals: z.boolean(),
@@ -279,6 +280,134 @@ export const SettingsUpdateSchema = z.object({
       focusQuickStart: z.boolean(),
     })
     .optional(),
+});
+
+export const TaskStatusSchema = z.enum(['inbox', 'todo', 'in_progress', 'done', 'archived']);
+export const TaskPrioritySchema = z.enum(['low', 'normal', 'high', 'urgent']);
+export const TaskRecurrenceSchema = z.enum([
+  'none',
+  'daily',
+  'weekdays',
+  'weekly',
+  'interval_days',
+  'monthly_day',
+]);
+
+const AreaBaseObject = {
+  id: z.string().min(1).max(64).optional(),
+  name: z.string().trim().min(1, 'Tên lĩnh vực không được để trống').max(64),
+  description: z.string().trim().max(240),
+  color: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/),
+  sortOrder: z.number().int().min(0).max(10000),
+  isArchived: z.boolean(),
+};
+
+export const CreateAreaSchema = z.object({
+  ...AreaBaseObject,
+  description: AreaBaseObject.description.default(''),
+  color: AreaBaseObject.color.default('#0D6E6E'),
+  sortOrder: AreaBaseObject.sortOrder.default(100),
+  isArchived: AreaBaseObject.isArchived.default(false),
+});
+
+export const UpdateAreaSchema = z.object(AreaBaseObject).partial();
+
+const ProjectBaseObject = {
+  id: z.string().min(1).max(64).optional(),
+  areaId: z.string().max(64).nullable().optional(),
+  appId: z.string().max(64).nullable().optional(),
+  name: z.string().trim().min(1, 'Tên dự án không được để trống').max(96),
+  description: z.string().trim().max(400),
+  goalSummary: z.string().trim().max(240),
+  deadlineUtc: z.string().datetime().nullable().optional(),
+  status: z.enum(['active', 'completed', 'archived']),
+  color: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/),
+  sortOrder: z.number().int().min(0).max(10000),
+};
+
+export const CreateProjectSchema = z.object({
+  ...ProjectBaseObject,
+  description: ProjectBaseObject.description.default(''),
+  goalSummary: ProjectBaseObject.goalSummary.default(''),
+  status: ProjectBaseObject.status.default('active'),
+  color: ProjectBaseObject.color.default('#0D6E6E'),
+  sortOrder: ProjectBaseObject.sortOrder.default(100),
+});
+
+export const UpdateProjectSchema = z.object(ProjectBaseObject).partial();
+
+export const SubtaskInputSchema = z.object({
+  id: z.string().min(1).max(64).optional(),
+  title: z.string().trim().min(1, 'Nội dung bước nhỏ không được để trống').max(140),
+  isCompleted: z.boolean().default(false),
+  sortOrder: z.number().int().min(0).max(1000).default(100),
+});
+
+const TaskBaseObject = {
+  id: z.string().min(1).max(64).optional(),
+  projectId: z.string().max(64).nullable().optional(),
+  areaId: z.string().max(64).nullable().optional(),
+  appId: z.string().max(64).nullable().optional(),
+  shortcutId: z.string().max(64).nullable().optional(),
+  title: z.string().trim().min(1, 'Tiêu đề công việc không được để trống').max(160),
+  description: z.string().trim().max(1500),
+  status: TaskStatusSchema,
+  priority: TaskPrioritySchema,
+  startDate: DateStringSchema.nullable().optional(),
+  dueDate: DateStringSchema.nullable().optional(),
+  dueTime: TimeStringSchema.nullable().optional(),
+  deadlineUtc: z.string().datetime().nullable().optional(),
+  estimatedMinutes: z.number().int().min(1).max(480).nullable().optional(),
+  recurrenceKind: TaskRecurrenceSchema,
+  recurrenceWeekdays: z.array(z.number().int().min(0).max(6)).max(7),
+  recurrenceIntervalDays: z.number().int().min(1).max(365).nullable().optional(),
+  remindBeforeMinutes: z.number().int().min(0).max(1440).nullable().optional(),
+  tags: z.array(z.string().trim().min(1).max(32)).max(12),
+  sortOrder: z.number().int().min(0).max(100000),
+};
+
+export const CreateTaskSchema = z.object({
+  ...TaskBaseObject,
+  description: TaskBaseObject.description.default(''),
+  status: TaskBaseObject.status.default('todo'),
+  priority: TaskBaseObject.priority.default('normal'),
+  recurrenceKind: TaskBaseObject.recurrenceKind.default('none'),
+  recurrenceWeekdays: TaskBaseObject.recurrenceWeekdays.default([]),
+  tags: TaskBaseObject.tags.default([]),
+  sortOrder: TaskBaseObject.sortOrder.default(100),
+  createReminder: z.boolean().default(false),
+  createCalendarEvent: z.boolean().default(false),
+  subtasks: z.array(SubtaskInputSchema).max(30).optional(),
+});
+
+export const UpdateTaskSchema = z
+  .object({
+    ...TaskBaseObject,
+    syncReminder: z.boolean().optional(),
+    syncCalendarEvent: z.boolean().optional(),
+  })
+  .partial();
+
+export const BulkTaskUpdateSchema = z.object({
+  taskIds: z.array(z.string().min(1).max(64)).min(1).max(100),
+  action: z.enum(['set_status', 'set_priority', 'set_project', 'set_due_date', 'archive', 'delete']),
+  status: TaskStatusSchema.optional(),
+  priority: TaskPrioritySchema.optional(),
+  projectId: z.string().max(64).nullable().optional(),
+  dueDate: DateStringSchema.nullable().optional(),
+});
+
+export const ReorderTasksSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(64),
+        sortOrder: z.number().int().min(0).max(100000),
+        status: TaskStatusSchema.optional(),
+      }),
+    )
+    .min(1)
+    .max(200),
 });
 
 export const IntegrationManifestV1Schema = z.object({

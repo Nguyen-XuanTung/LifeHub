@@ -4,7 +4,8 @@ Tài liệu này hướng dẫn cài LifeHub lên Màn hình chính của iPhone
 
 ## 1. Điều kiện tiên quyết
 
-- LifeHub phải được truy cập qua HTTPS có chứng chỉ hợp lệ (ví dụ URL `https://lifehub.<subdomain>.workers.dev`).
+- LifeHub phải được truy cập qua HTTPS có chứng chỉ hợp lệ tại URL `https://lifehub.hanpath.workers.dev`.
+- Trước khi đăng nhập bằng Google trên iPhone, hãy đảm bảo chủ sở hữu đã hoàn tất bước cấu hình `GOOGLE_CLIENT_ID` và `GOOGLE_CLIENT_SECRET` theo [docs/DEPLOYMENT.md](DEPLOYMENT.md).
 - Phải mở trang bằng trình duyệt **Safari** trên iPhone (không dùng trình duyệt nhúng trong ứng dụng nhắn tin).
 
 ## 2. Cài LifeHub lên Màn hình chính

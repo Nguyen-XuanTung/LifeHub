@@ -13,6 +13,8 @@ import {
   Target,
   Timer,
 } from 'lucide-react';
+import { isTaskOverdue } from '@shared/domain/analytics';
+import { formatCivilDate, getLocalParts } from '@shared/domain/recurrence';
 import type { Application, Reminder } from '@shared/domain/types';
 import { isValidSafeWebUrl } from '@shared/domain/validation';
 import { AppIcon } from '../components/AppIcon';
@@ -51,16 +53,29 @@ function formatTimeHm(isoUtc: string | null, timezone: string): string {
 
 export function TodayPage() {
   const navigate = useNavigate();
-  const { apps, reminders, events, goals, settings, refreshAll } = useAppState();
+  const {
+    apps,
+    reminders,
+    events,
+    goals,
+    tasks,
+    settings,
+    refreshAll,
+    createTask,
+    toggleTaskComplete,
+  } = useAppState();
   const tz = settings?.timezone ?? 'Asia/Ho_Chi_Minh';
   const widgets = settings?.todayWidgets ?? {
     pinnedApps: true,
+    todayTasks: true,
     reminders: true,
     upcomingEvents: true,
     goals: true,
     recentApps: true,
     focusQuickStart: true,
   };
+  const showTodayTasks = widgets.todayTasks !== false;
+  const [inlineTaskTitle, setInlineTaskTitle] = useState('');
 
   const [selectedApp, setSelectedApp] = useState<Application | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
@@ -123,6 +138,25 @@ export function TodayPage() {
   }, [events, tz]);
 
   const activeGoals = useMemo(() => goals.filter((g) => g.isActive), [goals]);
+
+  const [nowMs] = useState(() => Date.now());
+  const todayParts = useMemo(() => getLocalParts(nowMs, tz), [nowMs, tz]);
+  const todayStr = useMemo(
+    () => formatCivilDate(todayParts.year, todayParts.month, todayParts.day),
+    [todayParts],
+  );
+  const todayOrOverdueTasks = useMemo(
+    () =>
+      tasks
+        .filter(
+          (t) =>
+            t.status !== 'done' &&
+            t.status !== 'archived' &&
+            (t.dueDate === todayStr || isTaskOverdue(t, todayStr, nowMs)),
+        )
+        .slice(0, 6),
+    [nowMs, tasks, todayStr],
+  );
 
   async function handleReminderAction(
     rem: Reminder,
@@ -292,6 +326,85 @@ export function TodayPage() {
                 );
               })}
             </div>
+          )}
+        </section>
+      ) : null}
+
+      {/* Today & Overdue Tasks Widget */}
+      {showTodayTasks ? (
+        <section className="lh-card p-4 sm:p-5" aria-labelledby="today-tasks-heading">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 id="today-tasks-heading" className="text-base font-semibold">
+              Việc hôm nay và quá hạn ({todayOrOverdueTasks.length})
+            </h2>
+            <Link to="/tasks" className="text-xs font-medium text-[var(--primary)] no-underline hover:underline">
+              Mở Công việc
+            </Link>
+          </div>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!inlineTaskTitle.trim()) return;
+              await createTask({ title: inlineTaskTitle.trim(), dueDate: todayStr, status: 'todo' });
+              setInlineTaskTitle('');
+            }}
+            className="mb-3 flex gap-2"
+          >
+            <input
+              type="text"
+              className="lh-input min-h-[40px] flex-1 text-sm"
+              placeholder="Thêm nhanh việc cho hôm nay..."
+              aria-label="Thêm nhanh việc cho hôm nay"
+              value={inlineTaskTitle}
+              onChange={(e) => setInlineTaskTitle(e.target.value)}
+            />
+            <button type="submit" className="lh-btn-primary min-h-[40px] px-3 text-xs">
+              Thêm
+            </button>
+          </form>
+
+          {todayOrOverdueTasks.length === 0 ? (
+            <p className="text-sm text-[var(--muted)]">
+              Chưa có công việc nào đến hạn hôm nay. Bạn có thể tạo việc mới ở ô phía trên.
+            </p>
+          ) : (
+            <ul className="divide-y divide-[var(--border)]">
+              {todayOrOverdueTasks.map((tk) => {
+                const overdue = isTaskOverdue(tk, todayStr, nowMs);
+                return (
+                  <li key={tk.id} className="flex items-center justify-between gap-3 py-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => void toggleTaskComplete(tk)}
+                        aria-label={`Hoàn thành ${tk.title}`}
+                        className="lh-check-pop flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] hover:border-[var(--primary)]"
+                      >
+                        <Check size={14} className="opacity-40" aria-hidden="true" />
+                      </button>
+                      <Link
+                        to={`/tasks?taskId=${encodeURIComponent(tk.id)}`}
+                        className="truncate text-sm font-medium text-[var(--text)] no-underline hover:text-[var(--primary)]"
+                      >
+                        {tk.title}
+                      </Link>
+                    </div>
+                    {tk.dueDate ? (
+                      <span
+                        className={`shrink-0 rounded-md px-2 py-0.5 text-xs ${
+                          overdue
+                            ? 'bg-[var(--danger-soft)] font-medium text-[var(--danger)]'
+                            : 'bg-[var(--surface-subtle)] text-[var(--muted)]'
+                        }`}
+                      >
+                        {overdue ? `Quá hạn ${tk.dueDate}` : tk.dueTime ? tk.dueTime : 'Hôm nay'}
+                      </span>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </section>
       ) : null}
@@ -509,6 +622,7 @@ export function TodayPage() {
           {(
             [
               ['pinnedApps', 'Ứng dụng đã ghim'],
+              ['todayTasks', 'Việc hôm nay và quá hạn'],
               ['reminders', 'Nhắc nhở sắp tới'],
               ['goals', 'Mục tiêu học tập'],
               ['upcomingEvents', 'Hoạt động sắp tới'],
@@ -522,7 +636,7 @@ export function TodayPage() {
               <span>{label}</span>
               <input
                 type="checkbox"
-                checked={widgets[key]}
+                checked={widgets[key] !== false}
                 onChange={() => void handleToggleWidget(key)}
                 className="h-4 w-4 accent-[var(--primary)]"
               />

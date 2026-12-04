@@ -185,4 +185,51 @@ body {
   .lh-input::placeholder {
     color: var(--muted);
   }
+
+  @keyframes lhFadeSlideUp {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 6px, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes lhSheetIn {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 12px, 0) scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+  }
+
+  .lh-fade-in {
+    animation: lhFadeSlideUp 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .lh-sheet-in {
+    animation: lhSheetIn 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .lh-card-hover {
+    transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), border-color 160ms ease, box-shadow 160ms ease;
+  }
+
+  .lh-card-hover:hover {
+    transform: translate3d(0, -1px, 0);
+    border-color: var(--border-strong);
+  }
+
+  .lh-check-pop {
+    transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease;
+  }
+
+  .lh-check-pop:active {
+    transform: scale(0.92);
+  }
 }

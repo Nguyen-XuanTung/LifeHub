@@ -20,7 +20,7 @@ const PRESETS: Array<{
 ];
 
 export function FocusTimerCard({ apps }: { apps: Application[] }) {
-  const { focusSessions, refreshAll } = useAppState();
+  const { focusSessions, tasks, refreshAll } = useAppState();
   const activeSession = focusSessions.find(
     (s) => s.status === 'running' || s.status === 'paused',
   ) ?? null;
@@ -28,6 +28,7 @@ export function FocusTimerCard({ apps }: { apps: Application[] }) {
   const [selectedMode, setSelectedMode] = useState<FocusSession['mode']>('pomodoro');
   const [customMinutes, setCustomMinutes] = useState(30);
   const [selectedAppId, setSelectedAppId] = useState<string>('');
+  const [selectedTaskId, setSelectedTaskId] = useState<string>('');
   const [schedulePushEnd, setSchedulePushEnd] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
@@ -58,6 +59,7 @@ export function FocusTimerCard({ apps }: { apps: Application[] }) {
           mode: selectedMode,
           plannedMinutes,
           appId: selectedAppId || null,
+          taskId: selectedTaskId || null,
         },
       });
 
@@ -265,6 +267,24 @@ export function FocusTimerCard({ apps }: { apps: Application[] }) {
                   .map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+
+            <label className="block text-xs text-[var(--muted)]">
+              Công việc liên kết
+              <select
+                value={selectedTaskId}
+                onChange={(e) => setSelectedTaskId(e.target.value)}
+                className="lh-input mt-1"
+              >
+                <option value="">Không gắn công việc</option>
+                {tasks
+                  .filter((t) => t.status !== 'done' && t.status !== 'archived')
+                  .map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.title}
                     </option>
                   ))}
               </select>

@@ -1,4 +1,4 @@
-import { Suspense, lazy } from 'react';
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
 import { AppStateProvider, useAppState } from './context/AppStateContext';
@@ -6,6 +6,7 @@ import { LoginPage } from './pages/LoginPage';
 import { TodayPage } from './pages/TodayPage';
 
 const AppsPage = lazy(() => import('./pages/AppsPage').then((m) => ({ default: m.AppsPage })));
+const TasksPage = lazy(() => import('./pages/TasksPage').then((m) => ({ default: m.TasksPage })));
 const CalendarPage = lazy(() =>
   import('./pages/CalendarPage').then((m) => ({ default: m.CalendarPage })),
 );
@@ -52,6 +53,7 @@ function AuthenticatedRoutes() {
         <Routes>
           <Route path="/" element={<TodayPage />} />
           <Route path="/apps" element={<AppsPage />} />
+          <Route path="/tasks" element={<TasksPage />} />
           <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/analytics" element={<AnalyticsPage />} />
           <Route path="/settings" element={<SettingsPage />} />

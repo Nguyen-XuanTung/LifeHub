@@ -6,6 +6,7 @@ import { handleAppsRoutes } from './routes/appsRoutes';
 import { handleProtectedAuthRoutes, handlePublicAuthRoutes } from './routes/authRoutes';
 import { handlePlannerAndAnalyticsRoutes } from './routes/plannerRoutes';
 import { handleRemindersAndPushRoutes } from './routes/remindersRoutes';
+import { handleTasksRoutes } from './routes/tasksRoutes';
 import {
   handlePublicIntegrationIngest,
   handleSyncAndSettingsRoutes,
@@ -50,6 +51,9 @@ async function routeApiRequest(request: Request, url: URL, env: Env): Promise<Re
 
   const plannerRes = await handlePlannerAndAnalyticsRoutes(request, url, env, auth);
   if (plannerRes) return plannerRes;
+
+  const tasksRes = await handleTasksRoutes(request, url, env, auth);
+  if (tasksRes) return tasksRes;
 
   const syncRes = await handleSyncAndSettingsRoutes(request, url, env, auth);
   if (syncRes) return syncRes;

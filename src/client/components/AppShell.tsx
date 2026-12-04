@@ -4,20 +4,26 @@ import {
   AlertTriangle,
   BarChart3,
   CalendarDays,
+  CheckSquare,
   Code2,
   Grid2X2,
   Home,
   Moon,
+  Plus,
   RefreshCw,
+  Search,
   Settings,
   Sun,
   WifiOff,
 } from 'lucide-react';
 import { useAppState } from '../context/AppStateContext';
+import { CommandPalette } from './CommandPalette';
+import { QuickCaptureDialog } from './QuickCaptureDialog';
 
 const MOBILE_NAV = [
   { to: '/', label: 'Hôm nay', icon: Home },
   { to: '/apps', label: 'Ứng dụng', icon: Grid2X2 },
+  { to: '/tasks', label: 'Công việc', icon: CheckSquare },
   { to: '/calendar', label: 'Lịch', icon: CalendarDays },
   { to: '/analytics', label: 'Thống kê', icon: BarChart3 },
 ];
@@ -37,6 +43,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     resolveConflictKeepServer,
     setThemePreference,
     refreshAll,
+    setQuickCaptureOpen,
+    setCommandPaletteOpen,
   } = useAppState();
 
   const devCenterVisible = settings?.developerCenterEnabled ?? false;
@@ -50,6 +58,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pageTitleMap: Record<string, string> = {
     '/': 'Hôm nay',
     '/apps': 'Ứng dụng',
+    '/tasks': 'Công việc và dự án',
     '/calendar': 'Lịch và mục tiêu',
     '/analytics': 'Thống kê và tập trung',
     '/settings': 'Cài đặt',
@@ -69,7 +78,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
-        <nav className="flex-1 space-y-1 px-3 py-2" aria-label="Điều hướng chính">
+        <div className="space-y-2 px-3 pb-3">
+          <button
+            type="button"
+            className="lh-btn-primary w-full justify-center"
+            onClick={() => setQuickCaptureOpen(true)}
+          >
+            <Plus size={16} aria-hidden="true" />
+            <span>Thêm công việc</span>
+          </button>
+          <button
+            type="button"
+            className="lh-btn-secondary w-full justify-between px-3 text-xs text-[var(--muted)]"
+            onClick={() => setCommandPaletteOpen(true)}
+            aria-label="Tìm kiếm và điều hướng nhanh"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Search size={14} aria-hidden="true" />
+              <span>Tìm kiếm nhanh</span>
+            </span>
+            <kbd className="rounded bg-[var(--surface)] px-1.5 py-0.5 text-[10px]">Ctrl+K</kbd>
+          </button>
+        </div>
+
+        <nav className="flex-1 space-y-1 px-3 py-1" aria-label="Điều hướng chính">
           {desktopNav.map((item) => {
             const Icon = item.icon;
             return (
@@ -165,6 +197,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               className="touch-target inline-flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)]"
+              onClick={() => setCommandPaletteOpen(true)}
+              aria-label="Tìm kiếm nhanh"
+            >
+              <Search size={18} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="touch-target inline-flex items-center justify-center rounded-lg text-[var(--primary)] hover:bg-[var(--primary-soft)]"
+              onClick={() => setQuickCaptureOpen(true)}
+              aria-label="Thêm công việc nhanh"
+            >
+              <Plus size={19} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="touch-target inline-flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)]"
               onClick={() => void setThemePreference(isDark ? 'light' : 'dark')}
               aria-label={isDark ? 'Chuyển giao diện sáng' : 'Chuyển giao diện tối'}
             >
@@ -226,7 +274,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           style={{ paddingBottom: 'var(--safe-bottom)' }}
           aria-label="Điều hướng chính trên điện thoại"
         >
-          <div className="grid grid-cols-4">
+          <div className="grid grid-cols-5">
             {MOBILE_NAV.map((item) => {
               const Icon = item.icon;
               return (
@@ -248,6 +296,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </nav>
       </div>
+      <QuickCaptureDialog />
+      <CommandPalette />
     </div>
   );
 }

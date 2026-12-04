@@ -10,14 +10,22 @@ import type { AuthenticatedContext, Env } from '../env';
 import {
   getOrCreateUserSettings,
   mapApplicationRow,
+  mapAreaRow,
   mapCalendarEventRow,
   mapCategoryRow,
   mapFocusSessionRow,
   mapGoalRow,
   mapIntegrationRow,
+  mapProjectRow,
   mapReminderRow,
   mapShortcutRow,
+  mapSubtaskRow,
 } from '../infrastructure/db';
+import {
+  completeTaskWithIntegration,
+  deleteTaskWithLinkedEntities,
+  hydrateTasksWithSubtasks,
+} from '../application/taskIntegrationService';
 import { safeFetchText } from '../infrastructure/safeFetch';
 import { generateRandomToken, sha256Base64Url } from '../middleware/auth';
 import { checkRateLimit } from '../middleware/rateLimit';
@@ -156,7 +164,7 @@ export async function handleSyncAndSettingsRoutes(
 
   // Backup Export
   if (url.pathname === '/api/backup/export' && request.method === 'GET') {
-    const [settings, categories, apps, shortcuts, reminders, events, goals, focus] = await Promise.all([
+    const [settings, categories, apps, shortcuts, reminders, events, goals, focus, areas, projects, tasks, subtasks] = await Promise.all([
       getOrCreateUserSettings(env.DB, auth.userId, env.DEFAULT_TIMEZONE),
       env.DB.prepare('SELECT * FROM categories WHERE user_id = ?').bind(auth.userId).all<Record<string, unknown>>(),
       env.DB.prepare('SELECT * FROM applications WHERE user_id = ?').bind(auth.userId).all<Record<string, unknown>>(),
@@ -165,6 +173,10 @@ export async function handleSyncAndSettingsRoutes(
       env.DB.prepare('SELECT * FROM calendar_events WHERE user_id = ?').bind(auth.userId).all<Record<string, unknown>>(),
       env.DB.prepare('SELECT * FROM goals WHERE user_id = ?').bind(auth.userId).all<Record<string, unknown>>(),
       env.DB.prepare('SELECT * FROM focus_sessions WHERE user_id = ?').bind(auth.userId).all<Record<string, unknown>>(),
+      env.DB.prepare('SELECT * FROM areas WHERE user_id = ? ORDER BY sort_order ASC').bind(auth.userId).all<Record<string, unknown>>(),
+      env.DB.prepare('SELECT * FROM projects WHERE user_id = ? ORDER BY sort_order ASC').bind(auth.userId).all<Record<string, unknown>>(),
+      env.DB.prepare('SELECT * FROM tasks WHERE user_id = ? ORDER BY sort_order ASC').bind(auth.userId).all<Record<string, unknown>>(),
+      env.DB.prepare('SELECT * FROM task_subtasks WHERE user_id = ? ORDER BY sort_order ASC').bind(auth.userId).all<Record<string, unknown>>(),
     ]);
 
     return jsonResponse({
@@ -179,6 +191,10 @@ export async function handleSyncAndSettingsRoutes(
         calendarEvents: events.results.map(mapCalendarEventRow),
         goals: goals.results.map(mapGoalRow),
         focusSessions: focus.results.map(mapFocusSessionRow),
+        areas: areas.results.map(mapAreaRow),
+        projects: projects.results.map(mapProjectRow),
+        tasks: await hydrateTasksWithSubtasks(env.DB, auth.userId, tasks.results),
+        subtasks: subtasks.results.map(mapSubtaskRow),
       },
     });
   }
@@ -196,6 +212,10 @@ export async function handleSyncAndSettingsRoutes(
           reminders: z.array(z.record(z.string(), z.unknown())).max(500).default([]),
           calendarEvents: z.array(z.record(z.string(), z.unknown())).max(1000).default([]),
           goals: z.array(z.record(z.string(), z.unknown())).max(200).default([]),
+          areas: z.array(z.record(z.string(), z.unknown())).max(100).default([]),
+          projects: z.array(z.record(z.string(), z.unknown())).max(300).default([]),
+          tasks: z.array(z.record(z.string(), z.unknown())).max(2000).default([]),
+          subtasks: z.array(z.record(z.string(), z.unknown())).max(5000).default([]),
         }),
       })
       .safeParse(body);
@@ -344,6 +364,109 @@ export async function handleSyncAndSettingsRoutes(
       );
     }
 
+    for (const ar of d.areas) {
+      if (typeof ar['name'] !== 'string') continue;
+      const id = typeof ar['id'] === 'string' ? ar['id'] : crypto.randomUUID();
+      stmts.push(
+        env.DB.prepare(
+          `INSERT OR IGNORE INTO areas (id, user_id, name, description, color, sort_order, is_archived, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(
+          id,
+          auth.userId,
+          ar['name'].slice(0, 64),
+          typeof ar['description'] === 'string' ? ar['description'].slice(0, 240) : '',
+          typeof ar['color'] === 'string' && /^#[0-9A-Fa-f]{6}$/.test(ar['color']) ? ar['color'] : '#0D6E6E',
+          Number(ar['sortOrder'] ?? 100),
+          ar['isArchived'] ? 1 : 0,
+          nowIso,
+          nowIso,
+        ),
+      );
+    }
+
+    for (const pr of d.projects) {
+      if (typeof pr['name'] !== 'string') continue;
+      const id = typeof pr['id'] === 'string' ? pr['id'] : crypto.randomUUID();
+      stmts.push(
+        env.DB.prepare(
+          `INSERT OR IGNORE INTO projects (id, user_id, area_id, app_id, name, description, goal_summary, deadline_utc, status, color, sort_order, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(
+          id,
+          auth.userId,
+          typeof pr['areaId'] === 'string' ? pr['areaId'] : null,
+          typeof pr['appId'] === 'string' ? pr['appId'] : null,
+          pr['name'].slice(0, 96),
+          typeof pr['description'] === 'string' ? pr['description'].slice(0, 400) : '',
+          typeof pr['goalSummary'] === 'string' ? pr['goalSummary'].slice(0, 240) : '',
+          typeof pr['deadlineUtc'] === 'string' ? pr['deadlineUtc'] : null,
+          typeof pr['status'] === 'string' ? pr['status'] : 'active',
+          typeof pr['color'] === 'string' && /^#[0-9A-Fa-f]{6}$/.test(pr['color']) ? pr['color'] : '#0D6E6E',
+          Number(pr['sortOrder'] ?? 100),
+          nowIso,
+          nowIso,
+        ),
+      );
+    }
+
+    for (const tk of d.tasks) {
+      if (typeof tk['title'] !== 'string') continue;
+      const id = typeof tk['id'] === 'string' ? tk['id'] : crypto.randomUUID();
+      stmts.push(
+        env.DB.prepare(
+          `INSERT OR IGNORE INTO tasks
+           (id, user_id, project_id, area_id, app_id, shortcut_id, title, description, status, priority, start_date, due_date, due_time, deadline_utc, estimated_minutes, recurrence_kind, recurrence_weekdays_json, recurrence_interval_days, remind_before_minutes, tags_json, sort_order, completed_at, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(
+          id,
+          auth.userId,
+          typeof tk['projectId'] === 'string' ? tk['projectId'] : null,
+          typeof tk['areaId'] === 'string' ? tk['areaId'] : null,
+          typeof tk['appId'] === 'string' ? tk['appId'] : null,
+          typeof tk['shortcutId'] === 'string' ? tk['shortcutId'] : null,
+          tk['title'].slice(0, 160),
+          typeof tk['description'] === 'string' ? tk['description'].slice(0, 1500) : '',
+          typeof tk['status'] === 'string' ? tk['status'] : 'todo',
+          typeof tk['priority'] === 'string' ? tk['priority'] : 'normal',
+          typeof tk['startDate'] === 'string' ? tk['startDate'] : null,
+          typeof tk['dueDate'] === 'string' ? tk['dueDate'] : null,
+          typeof tk['dueTime'] === 'string' ? tk['dueTime'] : null,
+          typeof tk['deadlineUtc'] === 'string' ? tk['deadlineUtc'] : null,
+          typeof tk['estimatedMinutes'] === 'number' ? tk['estimatedMinutes'] : null,
+          typeof tk['recurrenceKind'] === 'string' ? tk['recurrenceKind'] : 'none',
+          JSON.stringify(Array.isArray(tk['recurrenceWeekdays']) ? tk['recurrenceWeekdays'] : []),
+          typeof tk['recurrenceIntervalDays'] === 'number' ? tk['recurrenceIntervalDays'] : null,
+          typeof tk['remindBeforeMinutes'] === 'number' ? tk['remindBeforeMinutes'] : null,
+          JSON.stringify(Array.isArray(tk['tags']) ? tk['tags'] : []),
+          Number(tk['sortOrder'] ?? 100),
+          typeof tk['completedAt'] === 'string' ? tk['completedAt'] : null,
+          nowIso,
+          nowIso,
+        ),
+      );
+    }
+
+    for (const sb of d.subtasks) {
+      if (typeof sb['taskId'] !== 'string' || typeof sb['title'] !== 'string') continue;
+      const id = typeof sb['id'] === 'string' ? sb['id'] : crypto.randomUUID();
+      stmts.push(
+        env.DB.prepare(
+          `INSERT OR IGNORE INTO task_subtasks (id, user_id, task_id, title, is_completed, sort_order, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(
+          id,
+          auth.userId,
+          sb['taskId'],
+          sb['title'].slice(0, 140),
+          sb['isCompleted'] ? 1 : 0,
+          Number(sb['sortOrder'] ?? 100),
+          nowIso,
+          nowIso,
+        ),
+      );
+    }
+
     if (stmts.length > 0) {
       // Batch in chunks of 50 statements for D1 reliability
       for (let i = 0; i < stmts.length; i += 50) {
@@ -356,7 +479,7 @@ export async function handleSyncAndSettingsRoutes(
 
   // Cloud Sync Pull (single snapshot)
   if (url.pathname === '/api/sync/pull' && request.method === 'GET') {
-    const [settings, categories, apps, shortcuts, reminders, events, goals] = await Promise.all([
+    const [settings, categories, apps, shortcuts, reminders, events, goals, areas, projects, tasks] = await Promise.all([
       getOrCreateUserSettings(env.DB, auth.userId, env.DEFAULT_TIMEZONE),
       env.DB.prepare('SELECT * FROM categories WHERE user_id = ?').bind(auth.userId).all<Record<string, unknown>>(),
       env.DB.prepare('SELECT * FROM applications WHERE user_id = ? ORDER BY sort_order ASC').bind(auth.userId).all<Record<string, unknown>>(),
@@ -364,6 +487,9 @@ export async function handleSyncAndSettingsRoutes(
       env.DB.prepare('SELECT * FROM reminders WHERE user_id = ?').bind(auth.userId).all<Record<string, unknown>>(),
       env.DB.prepare('SELECT * FROM calendar_events WHERE user_id = ? ORDER BY start_utc ASC').bind(auth.userId).all<Record<string, unknown>>(),
       env.DB.prepare('SELECT * FROM goals WHERE user_id = ?').bind(auth.userId).all<Record<string, unknown>>(),
+      env.DB.prepare('SELECT * FROM areas WHERE user_id = ? ORDER BY sort_order ASC').bind(auth.userId).all<Record<string, unknown>>(),
+      env.DB.prepare('SELECT * FROM projects WHERE user_id = ? ORDER BY sort_order ASC').bind(auth.userId).all<Record<string, unknown>>(),
+      env.DB.prepare('SELECT * FROM tasks WHERE user_id = ? ORDER BY sort_order ASC, due_date ASC').bind(auth.userId).all<Record<string, unknown>>(),
     ]);
 
     return jsonResponse({
@@ -375,6 +501,9 @@ export async function handleSyncAndSettingsRoutes(
       reminders: reminders.results.map(mapReminderRow),
       calendarEvents: events.results.map(mapCalendarEventRow),
       goals: goals.results.map(mapGoalRow),
+      areas: areas.results.map(mapAreaRow),
+      projects: projects.results.map(mapProjectRow),
+      tasks: await hydrateTasksWithSubtasks(env.DB, auth.userId, tasks.results),
     });
   }
 
@@ -386,7 +515,7 @@ export async function handleSyncAndSettingsRoutes(
         mutations: z.array(
           z.object({
             mutationId: z.string().min(1).max(96),
-            entityType: z.enum(['application', 'shortcut', 'reminder', 'event', 'goal', 'settings']),
+            entityType: z.enum(['application', 'shortcut', 'reminder', 'event', 'goal', 'settings', 'area', 'project', 'task']),
             operation: z.enum(['upsert', 'delete']),
             entityId: z.string().min(1).max(64),
             baseVersion: z.number().int().nullable(),
@@ -464,6 +593,140 @@ export async function handleSyncAndSettingsRoutes(
         await env.DB.prepare('DELETE FROM reminders WHERE id = ? AND user_id = ?')
           .bind(m.entityId, auth.userId)
           .run();
+      } else if (m.entityType === 'task') {
+        if (m.operation === 'delete') {
+          await deleteTaskWithLinkedEntities(env.DB, auth.userId, m.entityId);
+        } else {
+          const p = m.payload;
+          const existingTask = await env.DB.prepare('SELECT * FROM tasks WHERE id = ? AND user_id = ?')
+            .bind(m.entityId, auth.userId)
+            .first<Record<string, unknown>>();
+
+          if (existingTask) {
+            if (m.baseVersion !== null && Number(existingTask['version']) !== m.baseVersion) {
+              const conflictList = await hydrateTasksWithSubtasks(env.DB, auth.userId, [existingTask]);
+              conflicts.push({
+                mutationId: m.mutationId,
+                entityType: m.entityType,
+                entityId: m.entityId,
+                clientVersion: m.baseVersion,
+                serverVersion: Number(existingTask['version']),
+                serverRecord: conflictList[0] ?? existingTask,
+                reason: 'Công việc này đã được cập nhật mới hơn từ thiết bị khác.',
+              });
+              continue;
+            }
+            if (p['status'] === 'done' && String(existingTask['status']) !== 'done') {
+              await completeTaskWithIntegration(
+                env.DB,
+                auth.userId,
+                m.entityId,
+                env.DEFAULT_TIMEZONE ?? 'Asia/Ho_Chi_Minh',
+              );
+            } else {
+              await env.DB.prepare(
+                `UPDATE tasks SET
+                   title = COALESCE(?, title),
+                   description = COALESCE(?, description),
+                   status = COALESCE(?, status),
+                   priority = COALESCE(?, priority),
+                   due_date = COALESCE(?, due_date),
+                   version = version + 1,
+                   updated_at = ?
+                 WHERE id = ? AND user_id = ?`,
+              )
+                .bind(
+                  typeof p['title'] === 'string' ? p['title'].slice(0, 160) : null,
+                  typeof p['description'] === 'string' ? p['description'].slice(0, 1500) : null,
+                  typeof p['status'] === 'string' ? p['status'] : null,
+                  typeof p['priority'] === 'string' ? p['priority'] : null,
+                  typeof p['dueDate'] === 'string' ? p['dueDate'] : null,
+                  nowIso,
+                  m.entityId,
+                  auth.userId,
+                )
+                .run();
+            }
+          } else if (typeof p['title'] === 'string' && p['title'].trim()) {
+            await env.DB.prepare(
+              `INSERT INTO tasks
+               (id, user_id, project_id, area_id, app_id, title, description, status, priority, due_date, due_time, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            )
+              .bind(
+                m.entityId,
+                auth.userId,
+                typeof p['projectId'] === 'string' ? p['projectId'] : null,
+                typeof p['areaId'] === 'string' ? p['areaId'] : null,
+                typeof p['appId'] === 'string' ? p['appId'] : null,
+                p['title'].trim().slice(0, 160),
+                typeof p['description'] === 'string' ? p['description'].slice(0, 1500) : '',
+                typeof p['status'] === 'string' ? p['status'] : 'todo',
+                typeof p['priority'] === 'string' ? p['priority'] : 'normal',
+                typeof p['dueDate'] === 'string' ? p['dueDate'] : null,
+                typeof p['dueTime'] === 'string' ? p['dueTime'] : null,
+                nowIso,
+                nowIso,
+              )
+              .run();
+          }
+        }
+      } else if (m.entityType === 'project') {
+        if (m.operation === 'delete') {
+          await env.DB.prepare('DELETE FROM projects WHERE id = ? AND user_id = ?')
+            .bind(m.entityId, auth.userId)
+            .run();
+        } else if (typeof m.payload['name'] === 'string') {
+          await env.DB.prepare(
+            `INSERT INTO projects (id, user_id, area_id, app_id, name, description, status, color, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET
+               name = excluded.name,
+               description = excluded.description,
+               status = excluded.status,
+               version = projects.version + 1,
+               updated_at = excluded.updated_at`,
+          )
+            .bind(
+              m.entityId,
+              auth.userId,
+              typeof m.payload['areaId'] === 'string' ? m.payload['areaId'] : null,
+              typeof m.payload['appId'] === 'string' ? m.payload['appId'] : null,
+              m.payload['name'].slice(0, 96),
+              typeof m.payload['description'] === 'string' ? m.payload['description'].slice(0, 400) : '',
+              typeof m.payload['status'] === 'string' ? m.payload['status'] : 'active',
+              typeof m.payload['color'] === 'string' ? m.payload['color'] : '#0D6E6E',
+              nowIso,
+              nowIso,
+            )
+            .run();
+        }
+      } else if (m.entityType === 'area') {
+        if (m.operation === 'delete') {
+          await env.DB.prepare('DELETE FROM areas WHERE id = ? AND user_id = ?')
+            .bind(m.entityId, auth.userId)
+            .run();
+        } else if (typeof m.payload['name'] === 'string') {
+          await env.DB.prepare(
+            `INSERT INTO areas (id, user_id, name, description, color, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET
+               name = excluded.name,
+               description = excluded.description,
+               version = areas.version + 1,
+               updated_at = excluded.updated_at`,
+          )
+            .bind(
+              m.entityId,
+              auth.userId,
+              m.payload['name'].slice(0, 64),
+              typeof m.payload['description'] === 'string' ? m.payload['description'].slice(0, 240) : '',
+              typeof m.payload['color'] === 'string' ? m.payload['color'] : '#0D6E6E',
+              nowIso,
+              nowIso,
+            )
+            .run();
+        }
       }
 
       await env.DB.prepare(

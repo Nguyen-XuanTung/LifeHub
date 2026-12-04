@@ -2,20 +2,25 @@ import type {
   ActivityEvent,
   Application,
   ApplicationShortcut,
+  Area,
   CalendarEvent,
   Category,
   FocusSession,
   Goal,
   IntegrationConfig,
+  Project,
   PushSubscriptionSummary,
   Reminder,
   ReminderOccurrence,
+  Task,
+  TaskSubtask,
   TodayWidgetsConfig,
   UserSettings,
 } from '../../shared/domain/types';
 
 export const DEFAULT_TODAY_WIDGETS: TodayWidgetsConfig = {
   pinnedApps: true,
+  todayTasks: true,
   reminders: true,
   upcomingEvents: true,
   goals: true,
@@ -101,6 +106,7 @@ export function mapReminderRow(row: Record<string, unknown>): Reminder {
     appId: row['app_id'] ? String(row['app_id']) : null,
     shortcutId: row['shortcut_id'] ? String(row['shortcut_id']) : null,
     goalId: row['goal_id'] ? String(row['goal_id']) : null,
+    taskId: row['task_id'] ? String(row['task_id']) : null,
     title: String(row['title']),
     body: String(row['body'] ?? ''),
     scheduleKind: row['schedule_kind'] as Reminder['scheduleKind'],
@@ -147,6 +153,7 @@ export function mapCalendarEventRow(row: Record<string, unknown>): CalendarEvent
     userId: String(row['user_id']),
     appId: row['app_id'] ? String(row['app_id']) : null,
     reminderId: row['reminder_id'] ? String(row['reminder_id']) : null,
+    taskId: row['task_id'] ? String(row['task_id']) : null,
     title: String(row['title']),
     description: String(row['description'] ?? ''),
     eventKind: (row['event_kind'] as CalendarEvent['eventKind']) ?? 'study',
@@ -188,6 +195,7 @@ export function mapFocusSessionRow(row: Record<string, unknown>): FocusSession {
     id: String(row['id']),
     userId: String(row['user_id']),
     appId: row['app_id'] ? String(row['app_id']) : null,
+    taskId: row['task_id'] ? String(row['task_id']) : null,
     mode: row['mode'] as FocusSession['mode'],
     plannedMinutes: Number(row['planned_minutes']),
     actualSeconds: Number(row['actual_seconds'] ?? 0),
@@ -315,4 +323,93 @@ export function computeGoalPeriodKey(
     return `${dt.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
   }
   return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+export function mapAreaRow(row: Record<string, unknown>): Area {
+  return {
+    id: String(row['id']),
+    userId: String(row['user_id']),
+    name: String(row['name']),
+    description: String(row['description'] ?? ''),
+    color: String(row['color'] ?? '#0D6E6E'),
+    sortOrder: Number(row['sort_order'] ?? 100),
+    isArchived: Boolean(row['is_archived']),
+    version: Number(row['version'] ?? 1),
+    createdAt: String(row['created_at']),
+    updatedAt: String(row['updated_at']),
+  };
+}
+
+export function mapProjectRow(row: Record<string, unknown>): Project {
+  return {
+    id: String(row['id']),
+    userId: String(row['user_id']),
+    areaId: row['area_id'] ? String(row['area_id']) : null,
+    appId: row['app_id'] ? String(row['app_id']) : null,
+    name: String(row['name']),
+    description: String(row['description'] ?? ''),
+    goalSummary: String(row['goal_summary'] ?? ''),
+    deadlineUtc: row['deadline_utc'] ? String(row['deadline_utc']) : null,
+    status: (row['status'] as Project['status']) ?? 'active',
+    color: String(row['color'] ?? '#0D6E6E'),
+    sortOrder: Number(row['sort_order'] ?? 100),
+    version: Number(row['version'] ?? 1),
+    createdAt: String(row['created_at']),
+    updatedAt: String(row['updated_at']),
+  };
+}
+
+export function mapSubtaskRow(row: Record<string, unknown>): TaskSubtask {
+  return {
+    id: String(row['id']),
+    userId: String(row['user_id']),
+    taskId: String(row['task_id']),
+    title: String(row['title']),
+    isCompleted: Boolean(row['is_completed']),
+    sortOrder: Number(row['sort_order'] ?? 100),
+    createdAt: String(row['created_at']),
+    updatedAt: String(row['updated_at']),
+  };
+}
+
+export function mapTaskRow(row: Record<string, unknown>, subtasks?: TaskSubtask[]): Task {
+  return {
+    id: String(row['id']),
+    userId: String(row['user_id']),
+    projectId: row['project_id'] ? String(row['project_id']) : null,
+    areaId: row['area_id'] ? String(row['area_id']) : null,
+    appId: row['app_id'] ? String(row['app_id']) : null,
+    shortcutId: row['shortcut_id'] ? String(row['shortcut_id']) : null,
+    reminderId: row['reminder_id'] ? String(row['reminder_id']) : null,
+    calendarEventId: row['calendar_event_id'] ? String(row['calendar_event_id']) : null,
+    title: String(row['title']),
+    description: String(row['description'] ?? ''),
+    status: (row['status'] as Task['status']) ?? 'todo',
+    priority: (row['priority'] as Task['priority']) ?? 'normal',
+    startDate: row['start_date'] ? String(row['start_date']) : null,
+    dueDate: row['due_date'] ? String(row['due_date']) : null,
+    dueTime: row['due_time'] ? String(row['due_time']) : null,
+    deadlineUtc: row['deadline_utc'] ? String(row['deadline_utc']) : null,
+    estimatedMinutes:
+      row['estimated_minutes'] !== null && row['estimated_minutes'] !== undefined
+        ? Number(row['estimated_minutes'])
+        : null,
+    recurrenceKind: (row['recurrence_kind'] as Task['recurrenceKind']) ?? 'none',
+    recurrenceWeekdays: safeJsonParse<number[]>(row['recurrence_weekdays_json'] as string, []),
+    recurrenceIntervalDays:
+      row['recurrence_interval_days'] !== null && row['recurrence_interval_days'] !== undefined
+        ? Number(row['recurrence_interval_days'])
+        : null,
+    remindBeforeMinutes:
+      row['remind_before_minutes'] !== null && row['remind_before_minutes'] !== undefined
+        ? Number(row['remind_before_minutes'])
+        : null,
+    tags: safeJsonParse<string[]>(row['tags_json'] as string, []),
+    sortOrder: Number(row['sort_order'] ?? 100),
+    completedAt: row['completed_at'] ? String(row['completed_at']) : null,
+    version: Number(row['version'] ?? 1),
+    createdAt: String(row['created_at']),
+    updatedAt: String(row['updated_at']),
+    ...(subtasks ? { subtasks } : {}),
+  };
 }

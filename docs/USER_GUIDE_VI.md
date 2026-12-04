@@ -3,7 +3,7 @@
 ## 1. Bắt đầu với danh sách ứng dụng
 
 1. Mở màn hình **Ứng dụng** trên thanh điều hướng dưới (điện thoại) hoặc thanh bên trái (máy tính).
-2. Nhấn **Gợi ý hệ sinh thái** nếu bạn muốn thêm nhanh các dự án IELTSPathway, HanPath, LingoWild và SystemLab. Những website chưa có địa chỉ triển khai sẽ hiển thị trạng thái **Chưa cấu hình URL** để bạn cập nhật khi sẵn sàng.
+2. Nhấn **Gợi ý hệ sinh thái** nếu bạn muốn thêm nhanh các dự án HanPath, LingoWild, SystemLab, Học AI with Tùng và IELTSPathway. Những website chưa có địa chỉ triển khai sẽ hiển thị trạng thái **Chưa cấu hình URL** để bạn cập nhật khi sẵn sàng.
 3. Để thêm website mới, nhấn **Thêm ứng dụng**, dán URL HTTPS rồi nhấn **Lấy thông tin** (hoặc tự điền tên, mô tả, danh mục, thẻ và màu sắc), sau đó nhấn **Lưu ứng dụng**.
 4. Nhấn biểu tượng ghim trên thẻ ứng dụng để đưa website lên đầu màn hình **Hôm nay**.
 
@@ -35,3 +35,12 @@
 
 - Dữ liệu đồng bộ tự động mỗi khi bạn mở ứng dụng có Internet và khi khôi phục kết nối từ chế độ ngoại tuyến.
 - Để sao lưu định kỳ, vào **Cài đặt** chọn **Xuất bản sao lưu JSON**. Khi cần khôi phục sang môi trường mới, chọn **Khôi phục từ JSON** và tải tệp đã xuất lên.
+
+## 7. Quản lý công việc, dự án, ghi nhận nhanh và tìm kiếm (Ctrl+K)
+
+- Mở màn hình **Công việc** để duyệt nhanh theo các nhóm thông minh: **Inbox**, **Hôm nay**, **Sắp tới**, **Quá hạn**, **Tất cả**, **Đã hoàn thành**, **Dự án** và **Lưu trữ**.
+- Dùng nút **Danh sách** hoặc **Kanban** để xem và chuyển trạng thái công việc (hỗ trợ kéo thả trên desktop và nút chuyển trạng thái nhanh trên điện thoại).
+- Nhấn phím `N` trên máy tính hoặc nút **+** trên điện thoại để mở hộp **Ghi nhận nhanh công việc**. Bạn có thể gõ tự nhiên như `Ôn HanPath hôm nay 20:00 !cao #hsk` để hệ thống tự tách ngày, giờ, độ ưu tiên, thẻ và ứng dụng liên kết.
+- Nhấn `Ctrl+K` (hoặc `Cmd+K` trên macOS) hay biểu tượng kính lúp ở đầu trang để tìm và mở nhanh ứng dụng, công việc, dự án, nhắc nhở hoặc sự kiện.
+- Trong chi tiết công việc, bạn có thể thêm các bước nhỏ (subtasks), bật đồng bộ nhắc nhở Web Push hoặc đưa lên lịch. Khi hoàn thành công việc không lặp, nhắc nhở liên kết tự động tắt để tránh làm phiền.
+- Chuyển sang tab **Dự án** và nhấn **Khởi tạo mẫu dự án** để tạo nhanh các lĩnh vực và dự án học tập gợi ý.

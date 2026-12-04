@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Check, Clock, ExternalLink, SkipForward } from 'lucide-react';
-import type { Application, Reminder, ReminderOccurrence } from '@shared/domain/types';
+import type { Application, Reminder, ReminderOccurrence, Task } from '@shared/domain/types';
 import { isValidSafeWebUrl, resolveShortcutTargetUrl } from '@shared/domain/validation';
 import { launchAppUrl } from '../components/AppLauncherModal';
 import { useAppState } from '../context/AppStateContext';
@@ -12,6 +12,7 @@ interface OccurrenceDetailResponse {
   reminder: Reminder | null;
   app: Application | null;
   shortcut: { id: string; label: string; pathOrUrl: string } | null;
+  task?: Task | null;
 }
 
 export function NotificationHandoffPage() {
@@ -88,6 +89,48 @@ export function NotificationHandoffPage() {
                   <div className="mt-1 text-xs text-[var(--warning)]">
                     Ứng dụng chưa cấu hình URL production.
                   </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {data.task ? (
+              <div className="lh-surface-subtle space-y-2 p-3.5 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold">Công việc: {data.task.title}</span>
+                  {data.task.dueDate ? (
+                    <span className="text-xs text-[var(--muted)]">{data.task.dueDate}</span>
+                  ) : null}
+                </div>
+                {data.task.subtasks && data.task.subtasks.length > 0 ? (
+                  <ul className="space-y-1 text-xs text-[var(--text-secondary)]">
+                    {data.task.subtasks.map((s) => (
+                      <li key={s.id}>
+                        [{s.isCompleted ? 'x' : ' '}] {s.title}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {data.task.status !== 'done' ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="lh-btn-secondary w-full text-xs"
+                    onClick={async () => {
+                      setBusy(true);
+                      try {
+                        await apiFetch(`/api/tasks/${encodeURIComponent(data.task!.id)}/complete`, {
+                          method: 'POST',
+                        });
+                        await refreshAll();
+                        navigate('/tasks');
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    <Check size={14} aria-hidden="true" />
+                    <span>Hoàn thành công việc này</span>
+                  </button>
                 ) : null}
               </div>
             ) : null}

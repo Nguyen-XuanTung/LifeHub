@@ -57,6 +57,23 @@ beforeAll(async () => {
 
   await applySqlFile(env.DB, resolve(process.cwd(), 'migrations/0001_initial_schema.sql'));
   await applySqlFile(env.DB, resolve(process.cwd(), 'migrations/0002_integration_and_sync.sql'));
+
+  // Insert sentinel pre-upgrade rows before running 0003 migration
+  const nowIso = new Date().toISOString();
+  await env.DB.prepare(
+    `INSERT INTO users (id, email, display_name, google_sub, created_at, updated_at)
+     VALUES ('sentinel-u1', 'sentinel@local', 'Sentinel User', NULL, ?, ?)`,
+  )
+    .bind(nowIso, nowIso)
+    .run();
+  await env.DB.prepare(
+    `INSERT INTO applications (id, user_id, name, description, url, url_configured, created_at, updated_at)
+     VALUES ('sentinel-app1', 'sentinel-u1', 'PreUpgradeApp', 'Sentinel row', 'https://example.com', 1, ?, ?)`,
+  )
+    .bind(nowIso, nowIso)
+    .run();
+
+  await applySqlFile(env.DB, resolve(process.cwd(), 'migrations/0003_tasks_projects_areas.sql'));
 });
 
 afterAll(async () => {
@@ -169,7 +186,7 @@ describe('LifeHub Worker & D1 Integration Suite', () => {
     );
     expect(starterRes.status).toBe(201);
     const starterJson = (await starterRes.json()) as { importedCount: number };
-    expect(starterJson.importedCount).toBe(4);
+    expect(starterJson.importedCount).toBe(5);
 
     const listRes = await worker.fetch(
       new Request('http://127.0.0.1:8787/api/apps', { headers: authedHeaders() }),
@@ -489,5 +506,265 @@ describe('LifeHub Worker & D1 Integration Suite', () => {
       fetchFn: async () => new Response(null, { status: 503 }),
     });
     expect(t3.failedPermanent + t4.failedPermanent).toBe(4);
+  });
+
+  it('preserves existing rows across 0003 upgrade, protects tasks on project archive/delete, and maintains single-source-of-truth task/reminder/calendar sync', async () => {
+    // 1. Verify pre-upgrade sentinel row survived 0003 migration
+    const sentinel = await env.DB.prepare('SELECT id, name FROM applications WHERE id = ?')
+      .bind('sentinel-app1')
+      .first<{ id: string; name: string }>();
+    expect(sentinel?.name).toBe('PreUpgradeApp');
+
+    // 2. Starter areas & projects import
+    const starterRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/tasks/import-starter', {
+        method: 'POST',
+        headers: authedHeaders(),
+      }),
+      env,
+    );
+    expect(starterRes.status).toBe(200);
+    const starterJson = (await starterRes.json()) as {
+      createdAreas: number;
+      createdProjects: number;
+    };
+    expect(starterJson.createdAreas).toBeGreaterThanOrEqual(3);
+    expect(starterJson.createdProjects).toBeGreaterThanOrEqual(3);
+
+    // 3. Create Area, Project, Task linked to Project; archive & delete Project preserves Task
+    const areaRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/areas', {
+        method: 'POST',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ name: 'Nghiên cứu thử nghiệm' }),
+      }),
+      env,
+    );
+    expect(areaRes.status).toBe(201);
+    const { area } = (await areaRes.json()) as { area: { id: string } };
+
+    const projRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/projects', {
+        method: 'POST',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ areaId: area.id, name: 'Dự án thử nghiệm' }),
+      }),
+      env,
+    );
+    expect(projRes.status).toBe(201);
+    const { project } = (await projRes.json()) as { project: { id: string } };
+
+    const taskRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/tasks', {
+        method: 'POST',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          title: 'Viết bài kiểm thử tích hợp',
+          projectId: project.id,
+          dueDate: '2026-12-10',
+          dueTime: '18:00',
+          priority: 'high',
+          createReminder: true,
+          createCalendarEvent: true,
+          subtasks: [{ title: 'Bước 1: Chuẩn bị' }],
+        }),
+      }),
+      env,
+    );
+    expect(taskRes.status).toBe(201);
+    const { task } = (await taskRes.json()) as {
+      task: {
+        id: string;
+        reminderId: string | null;
+        calendarEventId: string | null;
+        subtasks: Array<{ id: string; isCompleted: boolean }>;
+      };
+    };
+    expect(task.reminderId).toBeTruthy();
+    expect(task.calendarEventId).toBeTruthy();
+    expect(task.subtasks).toHaveLength(1);
+
+    // Archive project -> task preserved
+    const archRes = await worker.fetch(
+      new Request(`http://127.0.0.1:8787/api/projects/${project.id}`, {
+        method: 'PATCH',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ status: 'archived' }),
+      }),
+      env,
+    );
+    expect(archRes.status).toBe(200);
+
+    // Delete project -> task still exists with projectId=null
+    const delProjRes = await worker.fetch(
+      new Request(`http://127.0.0.1:8787/api/projects/${project.id}`, {
+        method: 'DELETE',
+        headers: authedHeaders(),
+      }),
+      env,
+    );
+    expect(delProjRes.status).toBe(200);
+    const afterProjDel = await env.DB.prepare('SELECT id, project_id FROM tasks WHERE id = ?')
+      .bind(task.id)
+      .first<{ id: string; project_id: string | null }>();
+    expect(afterProjDel?.id).toBe(task.id);
+    expect(afterProjDel?.project_id).toBeNull();
+
+    // 4. PATCH task title & dueTime -> updates in place, no duplicate reminders or events
+    const patchRes = await worker.fetch(
+      new Request(`http://127.0.0.1:8787/api/tasks/${task.id}`, {
+        method: 'PATCH',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          title: 'Viết bài kiểm thử đã cập nhật',
+          dueTime: '19:30',
+          syncReminder: true,
+          syncCalendarEvent: true,
+        }),
+      }),
+      env,
+    );
+    expect(patchRes.status).toBe(200);
+    const remCountRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM reminders WHERE task_id = ?')
+      .bind(task.id)
+      .first<{ cnt: number }>();
+    const evCountRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM calendar_events WHERE task_id = ?')
+      .bind(task.id)
+      .first<{ cnt: number }>();
+    expect(remCountRow?.cnt).toBe(1);
+    expect(evCountRow?.cnt).toBe(1);
+
+    // 5. Complete non-recurring task -> disables linked reminder & completes event
+    const compRes = await worker.fetch(
+      new Request(`http://127.0.0.1:8787/api/tasks/${task.id}/complete`, {
+        method: 'POST',
+        headers: authedHeaders(),
+      }),
+      env,
+    );
+    expect(compRes.status).toBe(200);
+    const remAfterComp = await env.DB.prepare(
+      'SELECT is_enabled, status, next_run_utc FROM reminders WHERE id = ?',
+    )
+      .bind(task.reminderId)
+      .first<{ is_enabled: number; status: string; next_run_utc: string | null }>();
+    expect(remAfterComp?.is_enabled).toBe(0);
+    expect(remAfterComp?.status).toBe('completed');
+    expect(remAfterComp?.next_run_utc).toBeNull();
+
+    const evAfterComp = await env.DB.prepare('SELECT status FROM calendar_events WHERE id = ?')
+      .bind(task.calendarEventId)
+      .first<{ status: string }>();
+    expect(evAfterComp?.status).toBe('completed');
+
+    // Verify occurrence handoff includes task details when reminder occurrence exists
+    const remRowOwner = await env.DB.prepare('SELECT user_id FROM reminders WHERE id = ?')
+      .bind(task.reminderId)
+      .first<{ user_id: string }>();
+    const occId = 'occ-task-handoff-1';
+    const nowIso = new Date().toISOString();
+    await env.DB.prepare(
+      `INSERT INTO reminder_occurrences (id, user_id, reminder_id, idempotency_key, scheduled_for_utc, status, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, 'sent', ?, ?)`,
+    )
+      .bind(occId, remRowOwner!.user_id, task.reminderId, `${task.reminderId}:test`, nowIso, nowIso, nowIso)
+      .run();
+
+    const occRes = await worker.fetch(
+      new Request(`http://127.0.0.1:8787/api/reminders/occurrences/${occId}`, {
+        headers: authedHeaders(),
+      }),
+      env,
+    );
+    expect(occRes.status).toBe(200);
+    const occJson = (await occRes.json()) as { task?: { id: string } | null };
+    expect(occJson.task?.id).toBe(task.id);
+
+    // 6. Recurring daily task completion advances dueDate & keeps reminder enabled
+    const recRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/tasks', {
+        method: 'POST',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          title: 'Ôn từ vựng hằng ngày',
+          dueDate: '2026-12-10',
+          dueTime: '08:00',
+          recurrenceKind: 'daily',
+          createReminder: true,
+        }),
+      }),
+      env,
+    );
+    expect(recRes.status).toBe(201);
+    const { task: recTask } = (await recRes.json()) as {
+      task: { id: string; dueDate: string; reminderId: string };
+    };
+    const recCompRes = await worker.fetch(
+      new Request(`http://127.0.0.1:8787/api/tasks/${recTask.id}/complete`, {
+        method: 'POST',
+        headers: authedHeaders(),
+      }),
+      env,
+    );
+    const recCompJson = (await recCompRes.json()) as {
+      task: { status: string; dueDate: string };
+      advancedRecurring: boolean;
+    };
+    expect(recCompJson.advancedRecurring).toBe(true);
+    expect(recCompJson.task.status).toBe('todo');
+    expect(recCompJson.task.dueDate >= '2026-12-11').toBe(true);
+
+    // 7. Delete non-recurring task cleans linked reminder & event
+    const delTaskRes = await worker.fetch(
+      new Request(`http://127.0.0.1:8787/api/tasks/${task.id}`, {
+        method: 'DELETE',
+        headers: authedHeaders(),
+      }),
+      env,
+    );
+    expect(delTaskRes.status).toBe(200);
+    const remGone = await env.DB.prepare('SELECT id FROM reminders WHERE id = ?')
+      .bind(task.reminderId)
+      .first();
+    const evGone = await env.DB.prepare('SELECT id FROM calendar_events WHERE id = ?')
+      .bind(task.calendarEventId)
+      .first();
+    expect(remGone).toBeNull();
+    expect(evGone).toBeNull();
+
+    // 8. Sync push task conflict & backup export/import includes tasks
+    const syncRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/sync/push', {
+        method: 'POST',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          mutations: [
+            {
+              mutationId: 'mut-task-conflict-1',
+              entityType: 'task',
+              operation: 'upsert',
+              entityId: recTask.id,
+              baseVersion: 9999,
+              payload: { title: 'Conflicting Edit' },
+              clientTimestamp: nowIso,
+            },
+          ],
+        }),
+      }),
+      env,
+    );
+    const syncJson = (await syncRes.json()) as { conflicts: unknown[] };
+    expect(syncJson.conflicts).toHaveLength(1);
+
+    const exportTasksRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/backup/export', { headers: authedHeaders() }),
+      env,
+    );
+    const exportTasksJson = (await exportTasksRes.json()) as {
+      data: { tasks: unknown[]; areas: unknown[]; projects: unknown[] };
+    };
+    expect(exportTasksJson.data.tasks.length).toBeGreaterThanOrEqual(1);
+    expect(exportTasksJson.data.areas.length).toBeGreaterThanOrEqual(1);
+    expect(exportTasksJson.data.projects.length).toBeGreaterThanOrEqual(1);
   });
 });

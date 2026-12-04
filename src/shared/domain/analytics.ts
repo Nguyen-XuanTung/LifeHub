@@ -1,4 +1,13 @@
-import type { ActivityEvent, Application, FocusSession, Goal, ReminderOccurrence } from './types';
+import type {
+  ActivityEvent,
+  Application,
+  Area,
+  FocusSession,
+  Goal,
+  Project,
+  ReminderOccurrence,
+  Task,
+} from './types';
 
 export interface AppUsageStat {
   appId: string;
@@ -16,6 +25,15 @@ export interface HeatmapDay {
   focusMinutes: number;
 }
 
+export interface GroupTaskStat {
+  id: string;
+  name: string;
+  color: string;
+  total: number;
+  done: number;
+  overdue: number;
+}
+
 export interface AnalyticsSummary {
   totalAppLaunches: number;
   activeDaysCount: number;
@@ -28,9 +46,15 @@ export interface AnalyticsSummary {
   goalsActiveCount: number;
   goalsMetCount: number;
   goalCompletionRatePercent: number | null;
+  tasksTotalActive: number;
+  tasksCompletedCount: number;
+  tasksOverdueCount: number;
+  taskCompletionRatePercent: number | null;
+  tasksByProject: GroupTaskStat[];
+  tasksByArea: GroupTaskStat[];
   topApps: AppUsageStat[];
   heatmap: HeatmapDay[];
-  weeklyBars: Array<{ weekLabel: string; focusMinutes: number; launches: number }>;
+  weeklyBars: Array<{ weekLabel: string; focusMinutes: number; launches: number; tasksDone: number }>;
 }
 
 function toLocalDateKey(isoUtc: string, timezone: string): string {
@@ -50,16 +74,44 @@ function toLocalDateKey(isoUtc: string, timezone: string): string {
   }
 }
 
+export function isTaskOverdue(task: Task, todayLocalDate: string, nowUtcMs: number): boolean {
+  if (task.status === 'done' || task.status === 'archived') return false;
+  if (task.deadlineUtc) {
+    const dl = Date.parse(task.deadlineUtc);
+    if (!Number.isNaN(dl) && dl < nowUtcMs) return true;
+  }
+  if (task.dueDate && task.dueDate < todayLocalDate) return true;
+  if (task.dueDate === todayLocalDate && task.dueTime) {
+    // Compare using local clock string if dueDate is today
+    return false;
+  }
+  return false;
+}
+
 export function computeAnalyticsSummary(params: {
   apps: Application[];
   activities: ActivityEvent[];
   focusSessions: FocusSession[];
   occurrences: ReminderOccurrence[];
   goals: Goal[];
+  tasks?: Task[];
+  projects?: Project[];
+  areas?: Area[];
   timezone: string;
   nowUtcMs: number;
 }): AnalyticsSummary {
-  const { apps, activities, focusSessions, occurrences, goals, timezone, nowUtcMs } = params;
+  const {
+    apps,
+    activities,
+    focusSessions,
+    occurrences,
+    goals,
+    tasks = [],
+    projects = [],
+    areas = [],
+    timezone,
+    nowUtcMs,
+  } = params;
 
   const appMap = new Map<string, Application>(apps.map((a) => [a.id, a]));
   const statsByApp = new Map<string, AppUsageStat>();
@@ -134,6 +186,74 @@ export function computeAnalyticsSummary(params: {
     }
   }
 
+  // Task completion & grouping metrics
+  const todayLocalDate = toLocalDateKey(new Date(nowUtcMs).toISOString(), timezone);
+  let tasksCompletedCount = 0;
+  let tasksOverdueCount = 0;
+  let tasksTotalActive = 0;
+
+  const projectMap = new Map(projects.map((p) => [p.id, p]));
+  const areaMap = new Map(areas.map((a) => [a.id, a]));
+  const projectStatMap = new Map<string, GroupTaskStat>();
+  const areaStatMap = new Map<string, GroupTaskStat>();
+
+  for (const t of tasks) {
+    if (t.status === 'archived') continue;
+    const isDone = t.status === 'done';
+    const overdue = isTaskOverdue(t, todayLocalDate, nowUtcMs);
+    if (isDone) {
+      tasksCompletedCount += 1;
+      if (t.completedAt) {
+        const ck = toLocalDateKey(t.completedAt, timezone);
+        activeDays.add(ck);
+        const b = dayBuckets.get(ck) ?? { count: 0, focusSeconds: 0 };
+        b.count += 1;
+        dayBuckets.set(ck, b);
+      }
+    } else {
+      tasksTotalActive += 1;
+      if (overdue) tasksOverdueCount += 1;
+    }
+
+    if (t.projectId && projectMap.has(t.projectId)) {
+      const p = projectMap.get(t.projectId)!;
+      const st = projectStatMap.get(p.id) ?? {
+        id: p.id,
+        name: p.name,
+        color: p.color,
+        total: 0,
+        done: 0,
+        overdue: 0,
+      };
+      st.total += 1;
+      if (isDone) st.done += 1;
+      if (overdue) st.overdue += 1;
+      projectStatMap.set(p.id, st);
+    }
+
+    if (t.areaId && areaMap.has(t.areaId)) {
+      const ar = areaMap.get(t.areaId)!;
+      const st = areaStatMap.get(ar.id) ?? {
+        id: ar.id,
+        name: ar.name,
+        color: ar.color,
+        total: 0,
+        done: 0,
+        overdue: 0,
+      };
+      st.total += 1;
+      if (isDone) st.done += 1;
+      if (overdue) st.overdue += 1;
+      areaStatMap.set(ar.id, st);
+    }
+  }
+
+  const totalNonArchivedTasks = tasksTotalActive + tasksCompletedCount;
+  const taskCompletionRatePercent =
+    totalNonArchivedTasks > 0
+      ? Math.round((tasksCompletedCount / totalNonArchivedTasks) * 100)
+      : null;
+
   let remindersCompleted = 0;
   let remindersSkipped = 0;
   for (const occ of occurrences) {
@@ -148,7 +268,6 @@ export function computeAnalyticsSummary(params: {
   const goalCompletionRatePercent =
     activeGoals.length > 0 ? Math.round((goalsMetCount / activeGoals.length) * 100) : null;
 
-  // Build 84-day (12-week) heatmap strictly ending at nowUtcMs
   const heatmap: HeatmapDay[] = [];
   for (let offset = 83; offset >= 0; offset -= 1) {
     const dayIso = new Date(nowUtcMs - offset * 86_400_000).toISOString();
@@ -161,13 +280,18 @@ export function computeAnalyticsSummary(params: {
     });
   }
 
-  // Build 4 weekly bars from real data
-  const weeklyBars: Array<{ weekLabel: string; focusMinutes: number; launches: number }> = [];
+  const weeklyBars: Array<{
+    weekLabel: string;
+    focusMinutes: number;
+    launches: number;
+    tasksDone: number;
+  }> = [];
   for (let w = 3; w >= 0; w -= 1) {
     const startOffset = (w + 1) * 7 - 1;
     const endOffset = w * 7;
     let focusMin = 0;
     let launches = 0;
+    let tasksDone = 0;
     const weekDates = new Set<string>();
     for (let d = startOffset; d >= endOffset; d -= 1) {
       weekDates.add(toLocalDateKey(new Date(nowUtcMs - d * 86_400_000).toISOString(), timezone));
@@ -182,10 +306,16 @@ export function computeAnalyticsSummary(params: {
         launches += 1;
       }
     }
+    for (const t of tasks) {
+      if (t.status === 'done' && t.completedAt && weekDates.has(toLocalDateKey(t.completedAt, timezone))) {
+        tasksDone += 1;
+      }
+    }
     weeklyBars.push({
       weekLabel: w === 0 ? 'Tuần này' : `${w} tuần trước`,
       focusMinutes: focusMin,
       launches,
+      tasksDone,
     });
   }
 
@@ -205,6 +335,12 @@ export function computeAnalyticsSummary(params: {
     goalsActiveCount: activeGoals.length,
     goalsMetCount,
     goalCompletionRatePercent,
+    tasksTotalActive,
+    tasksCompletedCount,
+    tasksOverdueCount,
+    taskCompletionRatePercent,
+    tasksByProject: Array.from(projectStatMap.values()),
+    tasksByArea: Array.from(areaStatMap.values()),
     topApps,
     heatmap,
     weeklyBars,

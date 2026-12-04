@@ -12,7 +12,7 @@
 | SSRF (Fetch metadata & manifest) | Chỉ chấp nhận `https://` cổng `443`, chặn `localhost`, `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `::1`, `fc00::/7`, tối đa 2 redirect được kiểm tra lại, timeout 4 giây, giới hạn 128 KB. | [safeFetch.ts](file:///c:/Users/LaptopK1/Downloads/GitHub_BengBeng/LifeHub/src/worker/infrastructure/safeFetch.ts) |
 | Unsafe URL Schemes & XSS | Từ chối `javascript:`, `data:`, `vbscript:`, `file:`, `blob:` và URL chứa thông tin đăng nhập qua `isValidSafeWebUrl`. Không dùng `dangerouslySetInnerHTML`. | [validation.ts](file:///c:/Users/LaptopK1/Downloads/GitHub_BengBeng/LifeHub/src/shared/domain/validation.ts) |
 | Open Redirect khi chạm thông báo | `notificationclick` chỉ điều hướng tới route cùng origin `/open/reminder/:occurrenceId`; trang đích tra cứu URL đã đăng ký trong D1 và xác thực lại trước khi mở. | [sw.ts](file:///c:/Users/LaptopK1/Downloads/GitHub_BengBeng/LifeHub/src/client/sw.ts) |
-| Clickjacking & Header thiếu | Thiết lập `Content-Security-Policy` (`frame-ancestors 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy` và `Strict-Transport-Security` trên HTTPS. | [securityHeaders.ts](file:///c:/Users/LaptopK1/Downloads/GitHub_BengBeng/LifeHub/src/worker/middleware/securityHeaders.ts) |
+| Clickjacking & Header thiếu | Thiết lập `Content-Security-Policy` (`frame-ancestors 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy` và `Strict-Transport-Security` trên cả API ([securityHeaders.ts](file:///c:/Users/LaptopK1/Downloads/GitHub_BengBeng/LifeHub/src/worker/middleware/securityHeaders.ts)) và static assets Cloudflare ([_headers](file:///c:/Users/LaptopK1/Downloads/GitHub_BengBeng/LifeHub/public/_headers)). | [securityHeaders.ts](file:///c:/Users/LaptopK1/Downloads/GitHub_BengBeng/LifeHub/src/worker/middleware/securityHeaders.ts) |
 | Rò rỉ token / VAPID secret | Session token, mã ghép nối thiết bị và API key tích hợp chỉ lưu giá trị băm `SHA-256`; không ghi log token hoặc private key; `.dev.vars` nằm trong `.gitignore`. | [auth.ts](file:///c:/Users/LaptopK1/Downloads/GitHub_BengBeng/LifeHub/src/worker/middleware/auth.ts) |
 | Lạm dụng endpoint nhạy cảm | Rate limit lưu trên D1 cho `/api/auth/pair/redeem` (5 lần/15 phút), `/api/push/test` (5 lần/5 phút), `/api/apps/fetch-metadata` (15 lần/phút), `/api/integrations/events` (60 lần/phút). | [rateLimit.ts](file:///c:/Users/LaptopK1/Downloads/GitHub_BengBeng/LifeHub/src/worker/middleware/rateLimit.ts) |
 | Rò rỉ dữ liệu offline sau logout | Khi gọi đăng xuất hoặc gặp `401`, xóa toàn bộ bảng Dexie IndexedDB, `localStorage` theme và gửi `CLEAR_PRIVATE_CACHE` tới Service Worker. | [AppStateContext.tsx](file:///c:/Users/LaptopK1/Downloads/GitHub_BengBeng/LifeHub/src/client/context/AppStateContext.tsx) |
@@ -20,9 +20,9 @@
 ## 2. Kết quả kiểm tra lỗ hổng phụ thuộc
 
 - `npm audit --omit=dev`: **0 vulnerabilities** trên toàn bộ dependency runtime (cả frontend và Worker).
-- `npm audit` (bao gồm devDependencies): ghi nhận 1 cảnh báo mức `high` ở gói `sharp` (lỗ hổng trong `libvips`/`libheif`/`librsvg`). Gói `sharp` chỉ được dùng trong script tạo icon PNG tĩnh cục bộ (`scripts/generate-icons.mjs`) và hoàn toàn không đóng gói vào client bundle hay Cloudflare Worker.
+- `npm audit` (bao gồm devDependencies): **0 vulnerabilities** sau khi nâng cấp `sharp` lên phiên bản `0.35.6`.
 
 ## 3. Hạn chế bảo mật còn tồn tại
 
 - Do kiến trúc trình duyệt và Web Push chuẩn, dữ liệu IndexedDB ngoại tuyến trên thiết bị cá nhân không mã hóa bằng khóa phần cứng riêng biệt; người dùng nên bật khóa màn hình trên iPhone và Windows.
-- Google OAuth trên production chỉ kích hoạt khi chủ sở hữu nạp đủ `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` và `OWNER_EMAIL` bằng `wrangler secret put`.
+- Google OAuth trên `https://lifehub.hanpath.workers.dev` cần chủ sở hữu tạo Web OAuth Client trong Google Cloud Console và nạp `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` bằng `wrangler secret put` (`OWNER_EMAIL` và khóa VAPID production đã được nạp an toàn trên Cloudflare Worker).

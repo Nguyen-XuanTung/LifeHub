@@ -354,3 +354,86 @@ export function computeSnoozeTargetUtc(
   const tomorrow = addCivilDays(parts.year, parts.month, parts.day, 1);
   return new Date(zonedWallClockToUtcMs(tomorrow.year, tomorrow.month, tomorrow.day, 7, 30, tz)).toISOString();
 }
+
+export function computeTaskDeadlineUtc(
+  dueDate: string | null,
+  dueTime: string | null,
+  timezone: string,
+): string | null {
+  if (!dueDate) return null;
+  const tz = isValidTimezone(timezone) ? timezone : 'Asia/Ho_Chi_Minh';
+  const parsed = parseCivilDate(dueDate);
+  let hour = 23;
+  let minute = 59;
+  if (dueTime) {
+    const [hStr, mStr] = dueTime.split(':');
+    hour = Number(hStr ?? 23);
+    minute = Number(mStr ?? 59);
+  }
+  return new Date(zonedWallClockToUtcMs(parsed.year, parsed.month, parsed.day, hour, minute, tz)).toISOString();
+}
+
+export function computeNextTaskDueDate(
+  input: {
+    recurrenceKind: 'none' | 'daily' | 'weekdays' | 'weekly' | 'interval_days' | 'monthly_day';
+    dueDate: string | null;
+    recurrenceWeekdays: number[];
+    recurrenceIntervalDays: number | null;
+  },
+  timezone: string,
+  nowUtcMs = Date.now(),
+): string | null {
+  if (input.recurrenceKind === 'none') return null;
+
+  const tz = isValidTimezone(timezone) ? timezone : 'Asia/Ho_Chi_Minh';
+  const nowParts = getLocalParts(nowUtcMs, tz);
+  const todayStr = formatCivilDate(nowParts.year, nowParts.month, nowParts.day);
+  const baseStr = input.dueDate && input.dueDate > todayStr ? input.dueDate : todayStr;
+  const base = parseCivilDate(baseStr);
+
+  if (input.recurrenceKind === 'daily') {
+    const next = addCivilDays(base.year, base.month, base.day, 1);
+    return formatCivilDate(next.year, next.month, next.day);
+  }
+
+  if (input.recurrenceKind === 'interval_days') {
+    const step = Math.max(1, input.recurrenceIntervalDays ?? 2);
+    const next = addCivilDays(base.year, base.month, base.day, step);
+    return formatCivilDate(next.year, next.month, next.day);
+  }
+
+  if (input.recurrenceKind === 'monthly_day') {
+    const desiredDay = input.dueDate ? parseCivilDate(input.dueDate).day : base.day;
+    let y = base.year;
+    let m = base.month + 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+    const clamped = Math.min(desiredDay, daysInMonth(y, m));
+    return formatCivilDate(y, m, clamped);
+  }
+
+  // weekdays or weekly
+  const allowed =
+    input.recurrenceKind === 'weekdays'
+      ? new Set(input.recurrenceWeekdays.length > 0 ? input.recurrenceWeekdays : [1, 2, 3, 4, 5])
+      : new Set(
+          input.recurrenceWeekdays.length > 0
+            ? input.recurrenceWeekdays
+            : [getLocalParts(zonedWallClockToUtcMs(base.year, base.month, base.day, 12, 0, tz), tz).weekday],
+        );
+
+  for (let offset = 1; offset <= 14; offset += 1) {
+    const candidate = addCivilDays(base.year, base.month, base.day, offset);
+    const wd = getLocalParts(
+      zonedWallClockToUtcMs(candidate.year, candidate.month, candidate.day, 12, 0, tz),
+      tz,
+    ).weekday;
+    if (allowed.has(wd)) {
+      return formatCivilDate(candidate.year, candidate.month, candidate.day);
+    }
+  }
+  const fallback = addCivilDays(base.year, base.month, base.day, 7);
+  return formatCivilDate(fallback.year, fallback.month, fallback.day);
+}

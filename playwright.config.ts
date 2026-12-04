@@ -26,6 +26,13 @@ export default defineConfig({
         viewport: { width: 1440, height: 900 },
       },
     },
+    {
+      name: 'webkit-mobile',
+      use: {
+        ...devices['iPhone 14'],
+        viewport: { width: 390, height: 844 },
+      },
+    },
   ],
   webServer: {
     command: 'npx wrangler dev --port 8787 --ip 127.0.0.1 --test-scheduled',

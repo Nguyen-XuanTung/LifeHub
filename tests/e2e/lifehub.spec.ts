@@ -37,6 +37,60 @@ test.describe.serial('LifeHub 24 Core E2E Flows & Mobile QA', () => {
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByText('Tổng quan hôm nay')).toBeVisible();
 
+    // Clean up any leftover E2E apps/tasks/reminders from previous local runs so assertions are idempotent
+    await page.evaluate(async () => {
+      const csrf = decodeURIComponent(
+        document.cookie
+          .split(';')
+          .map((s) => s.trim())
+          .find((s) => s.startsWith('lh_csrf='))
+          ?.split('=')[1] ?? '',
+      );
+      const headers = { 'X-CSRF-Token': csrf };
+      const appsRes = await fetch('/api/apps');
+      if (appsRes.ok) {
+        const { apps } = (await appsRes.json()) as { apps: Array<{ id: string; name: string }> };
+        for (const a of apps) {
+          if (a.name.startsWith('Wiki ')) {
+            await fetch(`/api/apps/${encodeURIComponent(a.id)}`, { method: 'DELETE', headers });
+          }
+        }
+      }
+      const remRes = await fetch('/api/reminders');
+      if (remRes.ok) {
+        const { reminders } = (await remRes.json()) as { reminders: Array<{ id: string; title: string }> };
+        for (const r of reminders) {
+          if (r.title.includes('E2E')) {
+            await fetch(`/api/reminders/${encodeURIComponent(r.id)}`, { method: 'DELETE', headers });
+          }
+        }
+      }
+      const evRes = await fetch('/api/events');
+      if (evRes.ok) {
+        const { events } = (await evRes.json()) as { events: Array<{ id: string; title: string }> };
+        for (const ev of events) {
+          if (ev.title === 'Đọc tài liệu phân tán') {
+            await fetch(`/api/events/${encodeURIComponent(ev.id)}`, { method: 'DELETE', headers });
+          }
+        }
+      }
+      const focusRes = await fetch('/api/focus/sessions');
+      if (focusRes.ok) {
+        const { sessions } = (await focusRes.json()) as {
+          sessions: Array<{ id: string; status: string }>;
+        };
+        for (const fs of sessions) {
+          if (fs.status === 'running' || fs.status === 'paused') {
+            await fetch(`/api/focus/sessions/${encodeURIComponent(fs.id)}`, {
+              method: 'PATCH',
+              headers: { ...headers, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'cancel' }),
+            });
+          }
+        }
+      }
+    });
+
     // Wait for SW registration so offline reload works later
     await page.evaluate(async () => {
       if ('serviceWorker' in navigator) {
@@ -220,6 +274,7 @@ test.describe('LifeHub Responsive 8-Viewport Sweep & Desktop Visual QA', () => {
 
   test('Flow 24: Zero horizontal overflow across 8 CSS widths + desktop screenshots + latency check', async ({
     page,
+    context,
   }) => {
     const runtimeErrors: string[] = [];
     page.on('pageerror', (e) => runtimeErrors.push(e.message));
@@ -254,6 +309,15 @@ test.describe('LifeHub Responsive 8-Viewport Sweep & Desktop Visual QA', () => {
           headers,
           body: JSON.stringify({ isPinned: true }),
         });
+      }
+      const tasksRes = await fetch('/api/tasks');
+      if (tasksRes.ok) {
+        const { tasks } = (await tasksRes.json()) as { tasks: Array<{ id: string; title: string }> };
+        for (const tk of tasks) {
+          if (tk.title.startsWith('Ôn HanPath') || tk.title.startsWith('Việc ngoại tuyến')) {
+            await fetch(`/api/tasks/${encodeURIComponent(tk.id)}`, { method: 'DELETE', headers });
+          }
+        }
       }
       await fetch('/api/settings', { method: 'PATCH', headers, body: JSON.stringify({ theme: 'light' }) });
     });
@@ -292,12 +356,79 @@ test.describe('LifeHub Responsive 8-Viewport Sweep & Desktop Visual QA', () => {
     await expect(page.getByRole('img', { name: 'Biểu đồ nhiệt hoạt động 12 tuần' })).toBeVisible();
     await page.screenshot({ path: resolve(SCREENSHOT_DIR, 'desktop-analytics-light.png') });
 
+    // Tasks, Quick Capture, Kanban, Subtasks, Projects & Command Palette E2E on desktop + mobile screenshot
+    await page.goto('/tasks');
+    await expect(page.getByRole('heading', { name: 'Công việc và dự án' })).toBeVisible();
+
+    // Open Quick Capture dialog, type Vietnamese smart task, save
+    await page.getByRole('button', { name: /Nhập nhanh/i }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page
+      .getByLabel('Nội dung công việc')
+      .fill('Ôn HanPath hôm nay 20:00 !cao #hsk');
+    await expect(page.getByText('20:00', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Tạo công việc' }).click();
+    await expect(page.getByRole('button', { name: 'Ôn HanPath', exact: true }).first()).toBeVisible();
+
+    // Open Task Editor Modal, add a subtask and save
+    await page.getByRole('button', { name: 'Ôn HanPath', exact: true }).first().click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.getByPlaceholder('Thêm bước nhỏ...').fill('Đọc 10 từ mới HSK');
+    await page.getByRole('button', { name: 'Thêm bước' }).click();
+    await expect(page.getByText('Đọc 10 từ mới HSK').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Lưu thay đổi' }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await page.waitForTimeout(250);
+
+    // Capture desktop tasks light screenshot
+    await page.screenshot({ path: resolve(SCREENSHOT_DIR, 'desktop-tasks-light.png') });
+
+    // Switch to Kanban view & verify columns
+    await page.getByRole('button', { name: /Kanban/i }).click();
+    await expect(page.getByRole('heading', { name: 'Cần làm' })).toBeVisible();
+    await page.getByRole('button', { name: /Danh sách/i }).click();
+
+    // Projects tab + starter areas/projects import
+    await page.getByRole('tab', { name: /Dự án/i }).click();
+    await page.getByRole('button', { name: /Khởi tạo mẫu dự án/i }).click();
+    await expect(page.getByRole('heading', { name: 'IELTS 7.5+' })).toBeVisible();
+
+    // Return to Today tab on Tasks for mobile screenshot
+    await page.getByRole('tab', { name: /Hôm nay/i }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: resolve(SCREENSHOT_DIR, 'mobile-tasks-light.png') });
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // Test Command Palette (Ctrl+K)
+    await page.keyboard.press('Control+k');
+    await expect(page.getByLabel('Từ khóa tìm kiếm nhanh')).toBeVisible();
+    await page.getByLabel('Từ khóa tìm kiếm nhanh').fill('Ôn HanPath');
+    await expect(page.getByRole('dialog').getByText('Ôn HanPath').first()).toBeVisible();
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: resolve(SCREENSHOT_DIR, 'desktop-command-palette.png') });
+    await page.keyboard.press('Escape');
+
+    // Test offline task creation + online sync
+    await context.setOffline(true);
+    await page.locator('main').getByRole('button', { name: 'Thêm công việc' }).click();
+    await page.getByLabel('Tiêu đề').fill('Việc ngoại tuyến đồng bộ');
+    await page.getByRole('button', { name: 'Tạo công việc' }).click();
+    await context.setOffline(false);
+    await page.goto('/tasks');
+    await page.getByRole('tab', { name: /Tất cả/i }).click();
+    await expect(page.getByText('Việc ngoại tuyến đồng bộ').first()).toBeVisible();
+
     const desktopDarkPatch = page.waitForResponse(
       (r) => r.url().includes('/api/settings') && r.request().method() === 'PATCH',
     );
     await page.getByRole('button', { name: /Chuyển sang giao diện tối/i }).click();
     await desktopDarkPatch;
     await expect(page.locator('html')).toHaveClass(/dark/);
+    await page.goto('/tasks');
+    await expect(page.getByRole('heading', { name: 'Công việc và dự án' })).toBeVisible();
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: resolve(SCREENSHOT_DIR, 'desktop-tasks-dark.png') });
     await page.goto('/');
     await expect(page.getByRole('button', { name: /LingoWild/i })).toBeVisible();
     await page.screenshot({ path: resolve(SCREENSHOT_DIR, 'desktop-today-dark.png') });
@@ -322,7 +453,7 @@ test.describe('LifeHub Responsive 8-Viewport Sweep & Desktop Visual QA', () => {
 
     for (const vp of viewports) {
       await page.setViewportSize(vp);
-      for (const route of ['/', '/apps', '/calendar', '/analytics', '/settings']) {
+      for (const route of ['/', '/apps', '/tasks', '/calendar', '/analytics', '/settings']) {
         await page.goto(route);
         const overflow = await page.evaluate(() => {
           return document.documentElement.scrollWidth > document.documentElement.clientWidth;
@@ -332,5 +463,33 @@ test.describe('LifeHub Responsive 8-Viewport Sweep & Desktop Visual QA', () => {
     }
 
     expect(runtimeErrors).toEqual([]);
+  });
+});
+
+test.describe('LifeHub WebKit iOS Engine Smoke Check', () => {
+  test.beforeEach(({ page: _page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'webkit-mobile', 'Runs on WebKit mobile project only');
+  });
+
+  test('Flow 25: WebKit 27.2 mobile viewport renders core pages without errors or overflow', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+
+    await page.goto('/login');
+    await page.getByRole('button', { name: /Đăng nhập phiên phát triển/i }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    for (const route of ['/', '/apps', '/tasks', '/calendar', '/analytics', '/settings']) {
+      await page.goto(route);
+      await page.waitForLoadState('networkidle');
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      );
+      expect(overflow, `WebKit horizontal overflow on ${route}`).toBe(false);
+    }
+
+    expect(errors).toEqual([]);
   });
 });

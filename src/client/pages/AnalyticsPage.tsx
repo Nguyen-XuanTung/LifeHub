@@ -164,7 +164,7 @@ export function AnalyticsPage() {
                       <div className="flex justify-between">
                         <span className="font-medium text-[var(--text-secondary)]">{w.weekLabel}</span>
                         <span className="tabular-nums text-[var(--muted)]">
-                          {w.focusMinutes} phút, {w.launches} lượt mở
+                          {w.focusMinutes} phút, {w.launches} lượt mở, {w.tasksDone} việc xong
                         </span>
                       </div>
                       <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
@@ -284,6 +284,66 @@ export function AnalyticsPage() {
               </form>
             </section>
           </div>
+
+          {/* Task & Project Breakdown */}
+          <section className="lh-card space-y-4 p-4 sm:p-5" aria-labelledby="tasks-analytics-heading">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="tasks-analytics-heading" className="text-base font-semibold">
+                Tiến độ công việc và dự án
+              </h2>
+              <span className="text-xs text-[var(--muted)]">
+                Tỷ lệ hoàn thành:{' '}
+                {summary.taskCompletionRatePercent !== null
+                  ? `${summary.taskCompletionRatePercent}%`
+                  : 'Chưa có dữ liệu'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div className="lh-surface-subtle p-3">
+                <div className="text-xs text-[var(--muted)]">Đang mở</div>
+                <div className="tabular-nums mt-0.5 text-xl font-bold">{summary.tasksTotalActive}</div>
+              </div>
+              <div className="lh-surface-subtle p-3">
+                <div className="text-xs text-[var(--muted)]">Đã xong</div>
+                <div className="tabular-nums mt-0.5 text-xl font-bold text-[var(--success)]">
+                  {summary.tasksCompletedCount}
+                </div>
+              </div>
+              <div className="lh-surface-subtle p-3">
+                <div className="text-xs text-[var(--muted)]">Quá hạn</div>
+                <div className="tabular-nums mt-0.5 text-xl font-bold text-[var(--danger)]">
+                  {summary.tasksOverdueCount}
+                </div>
+              </div>
+            </div>
+
+            {summary.tasksByProject.length > 0 ? (
+              <div className="space-y-2.5">
+                <div className="text-xs font-semibold text-[var(--muted)]">Theo dự án</div>
+                {summary.tasksByProject.map((pr) => {
+                  const pct = pr.total > 0 ? Math.round((pr.done / pr.total) * 100) : 0;
+                  return (
+                    <div key={pr.id} className="space-y-1 text-xs">
+                      <div className="flex justify-between">
+                        <span className="font-medium">{pr.name}</span>
+                        <span className="tabular-nums text-[var(--muted)]">
+                          {pr.done}/{pr.total} việc ({pct}%)
+                          {pr.overdue > 0 ? `, ${pr.overdue} quá hạn` : ''}
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
+                        <div
+                          className="h-full rounded-full"
+                          style={{ width: `${pct}%`, backgroundColor: pr.color }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+          </section>
         </>
       )}
     </div>

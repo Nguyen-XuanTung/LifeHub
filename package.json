@@ -15,7 +15,7 @@
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"tests/**/*.{ts,tsx}\" \"scripts/*.mjs\"",
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
-    "test:e2e": "playwright test",
+    "test:e2e": "npm run db:migrate:local && playwright test",
     "spike:webpush": "node scripts/spike-webpush.mjs",
     "db:migrate:local": "wrangler d1 migrations apply lifehub-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply lifehub-db --remote"
@@ -42,7 +42,7 @@
     "eslint": "^9.39.2",
     "eslint-plugin-react-hooks": "^7.0.1",
     "prettier": "^3.7.4",
-    "sharp": "^0.34.5",
+    "sharp": "^0.35.6",
     "tailwindcss": "^4.1.18",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.53.1",

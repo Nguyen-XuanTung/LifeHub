@@ -1,36 +1,43 @@
 # Báo cáo phát hành cuối cùng (Final Release Report)
 
-Trạng thái phát hành hiện tại: **LOCAL VERIFIED / IOS DEVICE VERIFICATION PENDING**
+Trạng thái phát hành hiện tại: **PRODUCTION DEPLOYED / IOS DEVICE VERIFICATION PENDING**
 
-Chưa gắn nhãn `RELEASE READY` vì chưa triển khai lên Cloudflare production (chờ người dùng đăng nhập Cloudflare/Google OAuth) và chưa nghiệm thu trực tiếp Web Push trên thiết bị iPhone thật.
+Chưa gắn nhãn `RELEASE READY` vì còn hai bước nghiệm thu thủ công do chủ sở hữu thực hiện trên trình duyệt/thiết bị cá nhân: cấu hình Google OAuth Client ID/Secret trên Cloudflare Worker và kiểm thử Web Push thực tế trên iPhone vật lý.
 
-## 1. Tóm tắt phạm vi đã hoàn thành
+## 1. Tổng hợp hệ sinh thái 6 dự án
 
-- Đầy đủ 5 màn hình chính (`Hôm nay`, `Ứng dụng`, `Lịch`, `Thống kê`, `Cài đặt`), màn hình đăng nhập, màn hình `Trung tâm phát triển` tùy chọn và màn hình điều hướng thông báo `/open/reminder/:occurrenceId`.
-- Hỗ trợ chế độ sáng (`Light`) và chế độ tối (`Dark`) độc lập cùng responsive layout từ `320px` đến `1440px` và hướng ngang.
-- Hệ thống xác thực Google OIDC PKCE/JWKS, mã liên kết thiết bị dùng một lần cho iPhone PWA, CSRF protection, rate limit và SSRF-safe metadata fetch.
-- Bộ máy nhắc nhở 10 kiểu lặp theo múi giờ `Asia/Ho_Chi_Minh`, scheduler Worker idempotent với lease 90 giây, xử lý `410 Gone` và retry có giới hạn.
-- Đồng bộ ngoại tuyến Dexie IndexedDB + hàng đợi mutation có phát hiện xung đột, nhập/xuất JSON, nhập/xuất ICS và hợp đồng tích hợp Level 1/2/3.
+| Dự án | Repository | Branch | Provider | Production URL | Trạng thái | Chi phí |
+| --- | --- | --- | --- | --- | --- | --- |
+| LingoWild | `Nguyen-XuanTung/Pokemon` | `develop/lingowild` / `main` | GitHub Pages | `https://nguyen-xuantung.github.io/Pokemon/` | PRODUCTION HEALTHY | 0 đồng |
+| SystemLab | `Nguyen-XuanTung/SystemLab` | `main` | GitHub Pages | `https://nguyen-xuantung.github.io/SystemLab/` | PRODUCTION HEALTHY | 0 đồng |
+| Học AI with Tùng | `Nguyen-XuanTung/LearnAIWithTung` | `main` | GitHub Pages | `https://nguyen-xuantung.github.io/LearnAIWithTung/` | PRODUCTION HEALTHY | 0 đồng |
+| HanPath | `Nguyen-XuanTung/HanPath` | `main` | Cloudflare Workers Free | `https://hanpath.hanpath.workers.dev/` | PRODUCTION HEALTHY | 0 đồng |
+| LifeHub | `Nguyen-XuanTung/LifeHub` | `main` | Cloudflare Workers Free + D1 Free | `https://lifehub.hanpath.workers.dev/` | PRODUCTION DEPLOYED / IOS DEVICE VERIFICATION PENDING | 0 đồng |
+| IELTSPathway | `Nguyen-XuanTung/IELTSPathway` | `main` | Render Free + Turso Free | Chưa cấu hình | DEPLOYMENT BLOCKED | 0 đồng (dự kiến) |
 
-## 2. Các hạng mục chưa hoàn thành ở môi trường hiện tại và lý do
+## 2. Phạm vi đã hoàn thành trên LifeHub
 
-- **Triển khai Cloudflare Production và cấu hình OAuth/VAPID secret**: Máy hiện tại chưa đăng nhập tài khoản Cloudflare (`npx wrangler whoami` báo chưa xác thực) và không có Google OAuth Client Secret.
-- **Đẩy code lên GitHub**: Repository `https://github.com/Nguyen-XuanTung/LifeHub.git` chưa được tạo trên GitHub và chưa có GitHub CLI (`gh`) đăng nhập.
-- **Kiểm thử trên iPhone vật lý**: Cần thiết bị iPhone thật của chủ sở hữu để cài PWA lên Màn hình chính và xác minh APNs Web Push end-to-end.
+- Đầy đủ các màn hình: `Hôm nay`, `Ứng dụng`, `Công việc và dự án`, `Lịch`, `Thống kê`, `Cài đặt`, `Đăng nhập`, `Trung tâm phát triển` (tùy chọn) và `/open/reminder/:occurrenceId`.
+- Hệ thống quản lý công việc hoàn chỉnh (`/tasks`): Inbox, Hôm nay, Sắp tới, Quá hạn, Tất cả, Đã hoàn thành, Dự án/Lĩnh vực, Lưu trữ; xem Danh sách hoặc Kanban; bước nhỏ (subtasks), sắp xếp lại thứ tự, thao tác hàng loạt và đồng bộ một nguồn chân lý giữa Task, Reminder và Calendar Event.
+- Hộp Ghi nhận nhanh tiếng Việt (phím `N`) và Bảng lệnh tìm kiếm hợp nhất (`Ctrl+K` / nút tìm kiếm).
+- Hỗ trợ Light/Dark mode, responsive từ `320px` đến `1440px` và hướng ngang, Dexie v2 offline cache + outbox sync, ICS import/export và JSON backup/restore.
+- Triển khai thực tế lên Cloudflare Workers Free (`https://lifehub.hanpath.workers.dev`), tạo remote D1 `lifehub-db` (`c31fe445-7f4c-4a3d-a367-83efa4f10a57`), chạy migration `0001` đến `0003`, kích hoạt Cron `* * * * *`, nạp 4 secret (`OWNER_EMAIL`, `VAPID_SUBJECT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`) và áp dụng security headers trên cả API lẫn static assets (`public/_headers`).
 
-## 3. Bằng chứng kỹ thuật và kiểm chứng cục bộ
+## 3. Hạng mục còn lại cần chủ sở hữu thực hiện
+
+1. **Google OAuth cho LifeHub Production**:
+   - Tạo Web OAuth Client trong Google Cloud Console với `Authorized JavaScript origins = https://lifehub.hanpath.workers.dev` và `Authorized redirect URIs = https://lifehub.hanpath.workers.dev/api/auth/google/callback`.
+   - Chạy `npx wrangler secret put GOOGLE_CLIENT_ID` và `npx wrangler secret put GOOGLE_CLIENT_SECRET`.
+2. **Nghiệm thu iPhone thật**: thực hiện đủ 8 bước trong [docs/IPHONE_SETUP_VI.md](IPHONE_SETUP_VI.md) trên `https://lifehub.hanpath.workers.dev`.
+3. **IELTSPathway (tùy chọn khi sẵn sàng deploy)**: thiết lập Render Free deploy hook và Turso Free database secrets rồi chạy deploy trên repository `IELTSPathway`.
+
+## 4. Bằng chứng kiểm thử sau thay đổi cuối cùng
 
 - `npm run lint`: PASS (0 lỗi, 0 cảnh báo).
 - `npm run typecheck`: PASS (`tsconfig.app.json` và `tsconfig.worker.json`).
-- `npm run spike:webpush`: PASS (RFC 8291 Appendix A khớp byte-for-byte, 1.52 ms/push).
-- `npm run test:unit`: PASS (15/15 test).
-- `npm run test:integration`: PASS (6/6 test trên D1 cục bộ).
-- `npm run build`: PASS (entry JS 97.96 kB gzip, CSS 6.70 kB gzip, SW 1.30 kB gzip).
-- `npm run test:e2e`: PASS (24 luồng chính trên mobile `390x844` và desktop `1440x900`, không tràn ngang trên 8 kích thước CSS từ `320px` đến `1440px`).
-- `npm audit --omit=dev`: 0 lỗ hổng runtime.
-
-## 4. Danh sách nghiệm thu thủ công tiếp theo cho chủ sở hữu
-
-1. Tạo private repository `LifeHub` trên tài khoản GitHub `Nguyen-XuanTung` và push nhánh `main`.
-2. Thực hiện các lệnh trong [docs/DEPLOYMENT.md](DEPLOYMENT.md) (`npx wrangler login`, tạo D1, `npm run db:migrate:remote`, tạo Google OAuth Client, nạp 6 secret qua `wrangler secret put` và chạy `npx wrangler deploy`).
-3. Thực hiện đầy đủ 8 bước kiểm thử trên iPhone thật theo [docs/IPHONE_SETUP_VI.md](IPHONE_SETUP_VI.md).
+- `npm run test:unit`: PASS (2 tệp, 19/19 test đạt).
+- `npm run test:integration`: PASS (1 tệp, 7/7 test đạt trên D1 cục bộ).
+- `npm run build`: PASS (entry JS 106.29 kB gzip, CSS 7.36 kB gzip, SW 1.30 kB gzip).
+- `npm run test:e2e`: PASS (`chromium-mobile`, `chromium-desktop` và `webkit-mobile` WebKit 27.2 đều đạt, 0 tràn ngang trên toàn bộ viewport từ `320px` đến `1440px`).
+- `node scripts/verify-ecosystem-live.mjs`: PASS trên cả 5 website đang live (`LingoWild`, `SystemLab`, `LearnAIWithTung`, `HanPath`, `LifeHub`) ở 1280x800 và 390x844.
+- `npm audit --audit-level=high`: 0 lỗ hổng trên cả devDependencies lẫn runtime dependencies.

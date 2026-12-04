@@ -13,6 +13,7 @@ import {
   mapPushSubscriptionSummary,
   mapReminderRow,
 } from '../infrastructure/db';
+import { loadTaskWithSubtasks } from '../application/taskIntegrationService';
 import { sendWebPush } from '../infrastructure/webPush';
 import { checkRateLimit } from '../middleware/rateLimit';
 import { errorResponse, jsonResponse } from '../middleware/securityHeaders';
@@ -388,7 +389,9 @@ export async function handleRemindersAndPushRoutes(
       if (scRow) shortcut = { id: String(scRow['id']), label: String(scRow['label']), pathOrUrl: String(scRow['path_or_url']) };
     }
 
-    return jsonResponse({ occurrence: occ, reminder, app, shortcut });
+    const task = reminder?.taskId ? await loadTaskWithSubtasks(env.DB, auth.userId, reminder.taskId) : null;
+
+    return jsonResponse({ occurrence: occ, reminder, app, shortcut, task });
   }
 
   // Web Push public VAPID key

@@ -7,10 +7,11 @@
 | Lint | `npm run lint` | PASS | 0 lỗi, 0 cảnh báo (`--max-warnings 0`). |
 | Typecheck | `npm run typecheck` | PASS | `tsconfig.app.json` và `tsconfig.worker.json` đều thoát mã 0 với `strict: true`. |
 | Technical Spike Web Push | `npm run spike:webpush` | PASS | Khớp từng byte test vector RFC 8291 Appendix A; trung bình 1.52 ms/lần mã hóa + ký VAPID. |
-| Unit tests | `npm run test:unit` | PASS | 2 tệp, 15/15 test đạt (`webPush.test.ts`: 3, `domain.test.ts`: 12). |
-| Integration tests | `npm run test:integration` | PASS | 1 tệp, 6/6 test đạt trên D1 SQLite thực qua `getPlatformProxy` (`worker.test.ts`). |
+| Unit tests | `npm run test:unit` | PASS | 2 tệp, 19/19 test đạt (`webPush.test.ts`: 3, `domain.test.ts`: 16 bao gồm Quick Capture, lặp công việc, partial schema, analytics công việc). |
+| Integration tests | `npm run test:integration` | PASS | 1 tệp, 7/7 test đạt trên D1 SQLite thực qua `getPlatformProxy` (`worker.test.ts`, bao gồm nâng cấp 0003, bảo toàn task khi lưu trữ/xóa dự án và đồng bộ 1 nguồn chân lý). |
 | Production build | `npm run build` | PASS | Client bundle + `sw.js` build sạch không lỗi. |
-| Playwright E2E (Chromium Mobile & Desktop) | `npm run test:e2e` | PASS | 2/2 suite chạy (24 luồng người dùng + quét tràn ngang trên 8 kích thước CSS + landscape). |
+| Playwright E2E (Chromium Mobile, Desktop & WebKit 27.2) | `npm run test:e2e` | PASS | 3/3 project chạy qua (25 luồng chính bao gồm `/tasks`, Quick Capture, Kanban, `Ctrl+K`, ngoại tuyến, quét 9 viewport x 6 route + WebKit 27.2 `390x844`). |
+| Kiểm tra hệ sinh thái trực tuyến | `node scripts/verify-ecosystem-live.mjs` | PASS | 5/5 website production (`LingoWild`, `SystemLab`, `LearnAIWithTung`, `HanPath`, `LifeHub`) đều trả `200`, 0 lỗi JS, không tràn ngang trên desktop và mobile. |
 
 ## 2. Các lỗi thực tế đã phát hiện và sửa trong quá trình kiểm thử
 
@@ -20,6 +21,6 @@
 
 ## 3. Phạm vi chưa thể kiểm chứng tự động (Cần nghiệm thu thực tế)
 
-- **Playwright WebKit**: Môi trường Windows hiện chỉ cài đặt `chromium-1255`, chưa cài binary `webkit`. Theo nguyên tắc dự án, Playwright WebKit cũng không được xem là bằng chứng thông báo Web Push hoạt động trên iPhone thật.
-- **Thiết bị iPhone thật (iOS Safari Standalone PWA)**: Tất cả các bước cài lên Màn hình chính, cấp quyền thông báo trên iOS, nhận scheduled Web Push khi đóng ứng dụng và tắt máy tính, hiển thị màn hình khóa và chạm thông báo mở website đích đều ở trạng thái **PENDING MANUAL VERIFICATION**. Xem danh sách chi tiết tại [docs/IPHONE_SETUP_VI.md](IPHONE_SETUP_VI.md).
-- **Google OAuth & Cloudflare Production URL**: Chưa đăng nhập tài khoản Cloudflare (`wrangler whoami` báo chưa xác thực) nên chưa có URL production trên Internet để kiểm tra trực tiếp.
+- **Playwright WebKit 27.2**: Đã cài đặt thành công `webkit-2388` trên Windows và chạy pass qua smoke test mobile `390x844` trên 6 route chính. Theo nguyên tắc kỹ thuật, mô phỏng WebKit trên Windows không thay thế bài kiểm tra APNs Web Push trên iPhone thật.
+- **Thiết bị iPhone thật (iOS Safari Standalone PWA)**: Các bước cài lên Màn hình chính, cấp quyền thông báo trên iOS, nhận scheduled Web Push khi đóng ứng dụng và tắt máy tính, hiển thị màn hình khóa và chạm thông báo mở website đích vẫn ở trạng thái **PENDING MANUAL VERIFICATION**. Xem danh sách chi tiết tại [docs/IPHONE_SETUP_VI.md](IPHONE_SETUP_VI.md).
+- **Google OAuth trên Production**: LifeHub đã triển khai live tại `https://lifehub.hanpath.workers.dev` (D1 + Cron + VAPID đã hoạt động), chỉ còn bước chủ sở hữu tạo Web OAuth Client trên Google Cloud Console và nạp `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` theo [docs/DEPLOYMENT.md](DEPLOYMENT.md).
