@@ -1,0 +1,188 @@
+@import 'tailwindcss';
+@import '@fontsource/be-vietnam-pro/400.css';
+@import '@fontsource/be-vietnam-pro/500.css';
+@import '@fontsource/be-vietnam-pro/600.css';
+@import '@fontsource/be-vietnam-pro/700.css';
+
+:root {
+  color-scheme: light;
+  --bg: #f7f7f2;
+  --surface: #ffffff;
+  --surface-subtle: #eff1ea;
+  --surface-elevated: #ffffff;
+  --primary: #315c49;
+  --primary-hover: #274a3b;
+  --primary-soft: #e6efe9;
+  --on-primary: #ffffff;
+  --text: #1e241e;
+  --text-secondary: #4a5349;
+  --muted: #5d665c;
+  --border: #dfe3d8;
+  --border-strong: #c8cfc0;
+  --accent: #b8d9ac;
+  --danger: #b43c32;
+  --danger-soft: #faeae8;
+  --warning: #925c16;
+  --warning-soft: #fbf3e4;
+  --success: #2a6a47;
+  --success-soft: #e7f3ec;
+  --focus-ring: #315c49;
+  --shadow-sm: 0 1px 2px rgba(24, 34, 24, 0.05);
+  --shadow-md: 0 8px 24px rgba(24, 34, 24, 0.08);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+
+html.dark {
+  color-scheme: dark;
+  --bg: #121512;
+  --surface: #1a1f1a;
+  --surface-subtle: #212721;
+  --surface-elevated: #242b24;
+  --primary: #76b591;
+  --primary-hover: #89c3a2;
+  --primary-soft: #1f3327;
+  --on-primary: #0d1610;
+  --text: #edf0ea;
+  --text-secondary: #c5ccc2;
+  --muted: #98a296;
+  --border: #2c352c;
+  --border-strong: #3d483d;
+  --accent: #3d6b4d;
+  --danger: #e4796e;
+  --danger-soft: #3a1f1d;
+  --warning: #dfb067;
+  --warning-soft: #362a16;
+  --success: #6fc293;
+  --success-soft: #1a3325;
+  --focus-ring: #76b591;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100dvh;
+  background-color: var(--bg);
+  color: var(--text);
+  font-family:
+    'Be Vietnam Pro',
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@layer components {
+  .touch-target {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .lh-card {
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .lh-surface-subtle {
+    background-color: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+  }
+
+  .lh-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: 10px;
+    background-color: var(--primary);
+    color: var(--on-primary);
+    font-weight: 600;
+    font-size: 14px;
+    border: none;
+    cursor: pointer;
+    transition: background-color 140ms ease, opacity 140ms ease;
+  }
+
+  .lh-btn-primary:hover {
+    background-color: var(--primary-hover);
+  }
+
+  .lh-btn-primary:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .lh-btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 10px;
+    background-color: var(--surface-subtle);
+    color: var(--text);
+    font-weight: 500;
+    font-size: 14px;
+    border: 1px solid var(--border);
+    cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease;
+  }
+
+  .lh-btn-secondary:hover {
+    border-color: var(--border-strong);
+  }
+
+  .lh-input {
+    width: 100%;
+    min-height: 44px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border-strong);
+    background-color: var(--surface);
+    color: var(--text);
+    font-size: 15px;
+  }
+
+  .lh-input::placeholder {
+    color: var(--muted);
+  }
+}
