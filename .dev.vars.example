@@ -1,0 +1,15 @@
+# LifeHub Local Development Environment Variables
+# Copy to .dev.vars for local wrangler dev (never commit .dev.vars)
+
+ENVIRONMENT=development
+AUTH_DEV_BYPASS_ENABLED=true
+OWNER_EMAIL=nguyenxuantung17032006@gmail.com
+
+# Google OAuth (optional locally when AUTH_DEV_BYPASS_ENABLED=true, required in production)
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+
+# VAPID Web Push keys (generate with: node scripts/generate-vapid.mjs)
+VAPID_SUBJECT=mailto:nguyenxuantung17032006@gmail.com
+VAPID_PUBLIC_KEY=
+VAPID_PRIVATE_KEY=

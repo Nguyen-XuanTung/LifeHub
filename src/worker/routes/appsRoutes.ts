@@ -1,0 +1,495 @@
+import { z } from 'zod';
+import { STARTER_APP_CATALOG } from '../../shared/domain/starterCatalog';
+import {
+  CreateAppSchema,
+  ShortcutSchema,
+  UpdateAppSchema,
+  isHttpsOnlyPublicUrl,
+} from '../../shared/domain/validation';
+import type { AuthenticatedContext, Env } from '../env';
+import { mapApplicationRow, mapCategoryRow, mapShortcutRow } from '../infrastructure/db';
+import { fetchWebsiteMetadataSafe } from '../infrastructure/safeFetch';
+import { checkRateLimit } from '../middleware/rateLimit';
+import { errorResponse, jsonResponse } from '../middleware/securityHeaders';
+
+function slugify(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '') || 'danh-muc';
+}
+
+export async function handleAppsRoutes(
+  request: Request,
+  url: URL,
+  env: Env,
+  auth: AuthenticatedContext,
+): Promise<Response | null> {
+  // Categories
+  if (url.pathname === '/api/categories' && request.method === 'GET') {
+    const rows = await env.DB.prepare(
+      'SELECT * FROM categories WHERE user_id = ? ORDER BY sort_order ASC, name ASC',
+    )
+      .bind(auth.userId)
+      .all<Record<string, unknown>>();
+    return jsonResponse({ categories: rows.results.map(mapCategoryRow) });
+  }
+
+  if (url.pathname === '/api/categories' && request.method === 'POST') {
+    const body = await request.json().catch(() => null);
+    const parsed = z
+      .object({
+        name: z.string().trim().min(1).max(48),
+        color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).default('#315C49'),
+      })
+      .safeParse(body);
+    if (!parsed.success) {
+      return errorResponse('VALIDATION_ERROR', 'Tên danh mục không hợp lệ', 400);
+    }
+
+    const nowIso = new Date().toISOString();
+    const id = crypto.randomUUID();
+    const slug = slugify(parsed.data.name);
+
+    await env.DB.prepare(
+      `INSERT INTO categories (id, user_id, name, slug, color, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 0, ?, ?)
+       ON CONFLICT(user_id, slug) DO UPDATE SET name = excluded.name, color = excluded.color, updated_at = excluded.updated_at`,
+    )
+      .bind(id, auth.userId, parsed.data.name, slug, parsed.data.color, nowIso, nowIso)
+      .run();
+
+    const cat = await env.DB.prepare('SELECT * FROM categories WHERE user_id = ? AND slug = ?')
+      .bind(auth.userId, slug)
+      .first<Record<string, unknown>>();
+
+    return jsonResponse({ category: cat ? mapCategoryRow(cat) : null }, 201);
+  }
+
+  // Metadata fetcher (SSRF-safe & rate-limited)
+  if (url.pathname === '/api/apps/fetch-metadata' && request.method === 'POST') {
+    const rl = await checkRateLimit(env.DB, `meta-fetch:${auth.userId}`, 15, 60_000);
+    if (!rl.allowed) {
+      return errorResponse('RATE_LIMITED', 'Quá nhiều yêu cầu lấy thông tin URL, thử lại sau', 429);
+    }
+
+    const body = await request.json().catch(() => null);
+    const parsed = z.object({ url: z.string().trim().min(1).max(2048) }).safeParse(body);
+    if (!parsed.success || !isHttpsOnlyPublicUrl(parsed.data.url)) {
+      return errorResponse(
+        'INVALID_URL',
+        'Chỉ hỗ trợ lấy metadata tự động từ URL HTTPS công khai hợp lệ',
+        400,
+      );
+    }
+
+    try {
+      const metadata = await fetchWebsiteMetadataSafe(parsed.data.url);
+      return jsonResponse({ metadata });
+    } catch (err) {
+      return errorResponse(
+        'METADATA_FETCH_FAILED',
+        err instanceof Error ? err.message : 'Không thể đọc metadata từ website đích',
+        422,
+      );
+    }
+  }
+
+  // Import starter ecosystem apps (editable, user-triggered)
+  if (url.pathname === '/api/apps/import-starter' && request.method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        keys: z.array(z.string()).min(1).max(10).optional(),
+      })
+      .safeParse(body);
+
+    const selectedKeys = parsed.success && parsed.data.keys ? new Set(parsed.data.keys) : null;
+    const templates = STARTER_APP_CATALOG.filter((t) => !selectedKeys || selectedKeys.has(t.key));
+    const nowIso = new Date().toISOString();
+    const createdIds: string[] = [];
+
+    for (let i = 0; i < templates.length; i += 1) {
+      const tpl = templates[i]!;
+      const existing = await env.DB.prepare(
+        'SELECT id FROM applications WHERE user_id = ? AND repo_url = ?',
+      )
+        .bind(auth.userId, tpl.repoUrl)
+        .first<{ id: string }>();
+      if (existing) continue;
+
+      const catSlug = slugify(tpl.categoryName);
+      const catId = crypto.randomUUID();
+      await env.DB.prepare(
+        `INSERT INTO categories (id, user_id, name, slug, color, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id, slug) DO NOTHING`,
+      )
+        .bind(catId, auth.userId, tpl.categoryName, catSlug, tpl.color, i, nowIso, nowIso)
+        .run();
+
+      const actualCat = await env.DB.prepare(
+        'SELECT id FROM categories WHERE user_id = ? AND slug = ?',
+      )
+        .bind(auth.userId, catSlug)
+        .first<{ id: string }>();
+
+      const appId = crypto.randomUUID();
+      await env.DB.prepare(
+        `INSERT INTO applications
+         (id, user_id, category_id, name, description, url, url_configured, repo_url, icon_type, icon_value, color, tags_json, is_pinned, is_favorite, sort_order, dev_branch, dev_provider, dev_status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'lucide', ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
+      )
+        .bind(
+          appId,
+          auth.userId,
+          actualCat?.id ?? null,
+          tpl.name,
+          tpl.description,
+          tpl.url,
+          tpl.url ? 1 : 0,
+          tpl.repoUrl,
+          tpl.iconValue,
+          tpl.color,
+          JSON.stringify(tpl.tags),
+          tpl.url ? 1 : 0,
+          1,
+          i,
+          tpl.devBranch,
+          tpl.devProvider,
+          nowIso,
+          nowIso,
+        )
+        .run();
+
+      for (let sIdx = 0; sIdx < tpl.shortcuts.length; sIdx += 1) {
+        const sc = tpl.shortcuts[sIdx]!;
+        await env.DB.prepare(
+          `INSERT INTO application_shortcuts (id, user_id, app_id, label, path_or_url, sort_order, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+          .bind(crypto.randomUUID(), auth.userId, appId, sc.label, sc.pathOrUrl, sIdx, nowIso, nowIso)
+          .run();
+      }
+      createdIds.push(appId);
+    }
+
+    return jsonResponse({ importedCount: createdIds.length, appIds: createdIds }, 201);
+  }
+
+  // Reorder applications
+  if (url.pathname === '/api/apps/reorder' && request.method === 'PUT') {
+    const body = await request.json().catch(() => null);
+    const parsed = z.object({ orderedIds: z.array(z.string().min(1)).max(200) }).safeParse(body);
+    if (!parsed.success) {
+      return errorResponse('VALIDATION_ERROR', 'Danh sách sắp xếp không hợp lệ', 400);
+    }
+
+    const nowIso = new Date().toISOString();
+    const stmts = parsed.data.orderedIds.map((id, idx) =>
+      env.DB.prepare(
+        'UPDATE applications SET sort_order = ?, version = version + 1, updated_at = ? WHERE id = ? AND user_id = ?',
+      ).bind(idx, nowIso, id, auth.userId),
+    );
+    if (stmts.length > 0) await env.DB.batch(stmts);
+    return jsonResponse({ ok: true });
+  }
+
+  // List applications + shortcuts
+  if (url.pathname === '/api/apps' && request.method === 'GET') {
+    const [appRows, shortcutRows] = await Promise.all([
+      env.DB.prepare(
+        'SELECT * FROM applications WHERE user_id = ? ORDER BY sort_order ASC, created_at ASC',
+      )
+        .bind(auth.userId)
+        .all<Record<string, unknown>>(),
+      env.DB.prepare(
+        'SELECT * FROM application_shortcuts WHERE user_id = ? ORDER BY sort_order ASC, created_at ASC',
+      )
+        .bind(auth.userId)
+        .all<Record<string, unknown>>(),
+    ]);
+
+    const shortcutsByApp = new Map<string, ReturnType<typeof mapShortcutRow>[]>();
+    for (const sRow of shortcutRows.results) {
+      const sc = mapShortcutRow(sRow);
+      const arr = shortcutsByApp.get(sc.appId) ?? [];
+      arr.push(sc);
+      shortcutsByApp.set(sc.appId, arr);
+    }
+
+    const apps = appRows.results.map((r) =>
+      mapApplicationRow(r, shortcutsByApp.get(String(r['id'])) ?? []),
+    );
+    return jsonResponse({ apps });
+  }
+
+  // Create application
+  if (url.pathname === '/api/apps' && request.method === 'POST') {
+    const body = await request.json().catch(() => null);
+    const parsed = CreateAppSchema.safeParse(body);
+    if (!parsed.success) {
+      return errorResponse('VALIDATION_ERROR', parsed.error.issues[0]?.message ?? 'Dữ liệu không hợp lệ', 400);
+    }
+
+    const data = parsed.data;
+    const nowIso = new Date().toISOString();
+    const appId = data.id ?? crypto.randomUUID();
+    const maxOrderRow = await env.DB.prepare(
+      'SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM applications WHERE user_id = ?',
+    )
+      .bind(auth.userId)
+      .first<{ max_order: number }>();
+
+    await env.DB.prepare(
+      `INSERT INTO applications
+       (id, user_id, category_id, name, description, url, url_configured, repo_url, docs_url, icon_type, icon_value, color, tags_json, is_pinned, is_favorite, is_hidden, is_archived, sort_order, dev_branch, dev_provider, dev_version, dev_status, dev_notes, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        appId,
+        auth.userId,
+        data.categoryId ?? null,
+        data.name,
+        data.description,
+        data.url,
+        data.url ? 1 : 0,
+        data.repoUrl,
+        data.docsUrl,
+        data.iconType,
+        data.iconValue,
+        data.color,
+        JSON.stringify(data.tags),
+        data.isPinned ? 1 : 0,
+        data.isFavorite ? 1 : 0,
+        data.isHidden ? 1 : 0,
+        data.isArchived ? 1 : 0,
+        (maxOrderRow?.max_order ?? -1) + 1,
+        data.devBranch ?? null,
+        data.devProvider ?? null,
+        data.devVersion ?? null,
+        data.devStatus ?? null,
+        data.devNotes,
+        nowIso,
+        nowIso,
+      )
+      .run();
+
+    const row = await env.DB.prepare('SELECT * FROM applications WHERE id = ? AND user_id = ?')
+      .bind(appId, auth.userId)
+      .first<Record<string, unknown>>();
+    return jsonResponse({ app: row ? mapApplicationRow(row, []) : null }, 201);
+  }
+
+  // Update or delete application
+  const appIdMatch = /^\/api\/apps\/([^/]+)$/.exec(url.pathname);
+  if (appIdMatch) {
+    const appId = appIdMatch[1]!;
+
+    if (request.method === 'PATCH' || request.method === 'PUT') {
+      const body = await request.json().catch(() => null);
+      const parsed = UpdateAppSchema.safeParse(body);
+      if (!parsed.success) {
+        return errorResponse('VALIDATION_ERROR', parsed.error.issues[0]?.message ?? 'Dữ liệu không hợp lệ', 400);
+      }
+
+      const existing = await env.DB.prepare('SELECT * FROM applications WHERE id = ? AND user_id = ?')
+        .bind(appId, auth.userId)
+        .first<Record<string, unknown>>();
+      if (!existing) {
+        return errorResponse('NOT_FOUND', 'Không tìm thấy ứng dụng', 404);
+      }
+
+      const current = mapApplicationRow(existing);
+      const d = parsed.data;
+      const nextUrl = d.url !== undefined ? d.url : current.url;
+      const nowIso = new Date().toISOString();
+
+      await env.DB.prepare(
+        `UPDATE applications SET
+           category_id = ?, name = ?, description = ?, url = ?, url_configured = ?,
+           repo_url = ?, docs_url = ?, icon_type = ?, icon_value = ?, color = ?, tags_json = ?,
+           is_pinned = ?, is_favorite = ?, is_hidden = ?, is_archived = ?,
+           dev_branch = ?, dev_provider = ?, dev_version = ?, dev_status = ?, dev_notes = ?,
+           version = version + 1, updated_at = ?
+         WHERE id = ? AND user_id = ?`,
+      )
+        .bind(
+          d.categoryId !== undefined ? d.categoryId : current.categoryId,
+          d.name ?? current.name,
+          d.description ?? current.description,
+          nextUrl,
+          nextUrl ? 1 : 0,
+          d.repoUrl !== undefined ? d.repoUrl : current.repoUrl,
+          d.docsUrl !== undefined ? d.docsUrl : current.docsUrl,
+          d.iconType ?? current.iconType,
+          d.iconValue ?? current.iconValue,
+          d.color ?? current.color,
+          JSON.stringify(d.tags ?? current.tags),
+          (d.isPinned ?? current.isPinned) ? 1 : 0,
+          (d.isFavorite ?? current.isFavorite) ? 1 : 0,
+          (d.isHidden ?? current.isHidden) ? 1 : 0,
+          (d.isArchived ?? current.isArchived) ? 1 : 0,
+          d.devBranch !== undefined ? d.devBranch : current.devBranch,
+          d.devProvider !== undefined ? d.devProvider : current.devProvider,
+          d.devVersion !== undefined ? d.devVersion : current.devVersion,
+          d.devStatus !== undefined ? d.devStatus : current.devStatus,
+          d.devNotes ?? current.devNotes,
+          nowIso,
+          appId,
+          auth.userId,
+        )
+        .run();
+
+      const updated = await env.DB.prepare('SELECT * FROM applications WHERE id = ? AND user_id = ?')
+        .bind(appId, auth.userId)
+        .first<Record<string, unknown>>();
+      const scRows = await env.DB.prepare(
+        'SELECT * FROM application_shortcuts WHERE app_id = ? AND user_id = ? ORDER BY sort_order ASC',
+      )
+        .bind(appId, auth.userId)
+        .all<Record<string, unknown>>();
+
+      return jsonResponse({
+        app: updated ? mapApplicationRow(updated, scRows.results.map(mapShortcutRow)) : null,
+      });
+    }
+
+    if (request.method === 'DELETE') {
+      await env.DB.prepare('DELETE FROM applications WHERE id = ? AND user_id = ?')
+        .bind(appId, auth.userId)
+        .run();
+      return jsonResponse({ ok: true });
+    }
+  }
+
+  // Record launch event
+  const launchMatch = /^\/api\/apps\/([^/]+)\/launch$/.exec(url.pathname);
+  if (launchMatch && request.method === 'POST') {
+    const appId = launchMatch[1]!;
+    const body = await request.json().catch(() => ({}));
+    const shortcutId = typeof (body as { shortcutId?: unknown })?.shortcutId === 'string'
+      ? (body as { shortcutId: string }).shortcutId
+      : null;
+
+    const app = await env.DB.prepare('SELECT id FROM applications WHERE id = ? AND user_id = ?')
+      .bind(appId, auth.userId)
+      .first<{ id: string }>();
+    if (!app) {
+      return errorResponse('NOT_FOUND', 'Không tìm thấy ứng dụng', 404);
+    }
+
+    const nowIso = new Date().toISOString();
+    await env.DB.batch([
+      env.DB.prepare('UPDATE applications SET last_opened_at = ?, updated_at = ? WHERE id = ? AND user_id = ?').bind(
+        nowIso,
+        nowIso,
+        appId,
+        auth.userId,
+      ),
+      env.DB.prepare(
+        `INSERT INTO activity_events (id, user_id, app_id, event_type, source_type, duration_seconds, metadata_json, occurred_at)
+         VALUES (?, ?, ?, 'app_opened', 'app_launch', 0, ?, ?)`,
+      ).bind(
+        crypto.randomUUID(),
+        auth.userId,
+        appId,
+        JSON.stringify(shortcutId ? { shortcutId } : {}),
+        nowIso,
+      ),
+    ]);
+
+    return jsonResponse({ ok: true, lastOpenedAt: nowIso });
+  }
+
+  // Shortcuts CRUD
+  const shortcutCreateMatch = /^\/api\/apps\/([^/]+)\/shortcuts$/.exec(url.pathname);
+  if (shortcutCreateMatch && request.method === 'POST') {
+    const appId = shortcutCreateMatch[1]!;
+    const app = await env.DB.prepare('SELECT id FROM applications WHERE id = ? AND user_id = ?')
+      .bind(appId, auth.userId)
+      .first<{ id: string }>();
+    if (!app) return errorResponse('NOT_FOUND', 'Không tìm thấy ứng dụng', 404);
+
+    const body = await request.json().catch(() => null);
+    const parsed = ShortcutSchema.safeParse(body);
+    if (!parsed.success) {
+      return errorResponse('VALIDATION_ERROR', parsed.error.issues[0]?.message ?? 'Shortcut không hợp lệ', 400);
+    }
+
+    const nowIso = new Date().toISOString();
+    const id = parsed.data.id ?? crypto.randomUUID();
+    const countRow = await env.DB.prepare(
+      'SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM application_shortcuts WHERE app_id = ?',
+    )
+      .bind(appId)
+      .first<{ max_order: number }>();
+
+    await env.DB.prepare(
+      `INSERT INTO application_shortcuts (id, user_id, app_id, label, path_or_url, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        id,
+        auth.userId,
+        appId,
+        parsed.data.label,
+        parsed.data.pathOrUrl,
+        (countRow?.max_order ?? -1) + 1,
+        nowIso,
+        nowIso,
+      )
+      .run();
+
+    const row = await env.DB.prepare('SELECT * FROM application_shortcuts WHERE id = ?')
+      .bind(id)
+      .first<Record<string, unknown>>();
+    return jsonResponse({ shortcut: row ? mapShortcutRow(row) : null }, 201);
+  }
+
+  const shortcutItemMatch = /^\/api\/shortcuts\/([^/]+)$/.exec(url.pathname);
+  if (shortcutItemMatch) {
+    const shortcutId = shortcutItemMatch[1]!;
+    if (request.method === 'PATCH') {
+      const body = await request.json().catch(() => null);
+      const parsed = ShortcutSchema.partial().safeParse(body);
+      if (!parsed.success) {
+        return errorResponse('VALIDATION_ERROR', 'Shortcut không hợp lệ', 400);
+      }
+      const existing = await env.DB.prepare(
+        'SELECT * FROM application_shortcuts WHERE id = ? AND user_id = ?',
+      )
+        .bind(shortcutId, auth.userId)
+        .first<Record<string, unknown>>();
+      if (!existing) return errorResponse('NOT_FOUND', 'Không tìm thấy shortcut', 404);
+      const cur = mapShortcutRow(existing);
+      const nowIso = new Date().toISOString();
+      await env.DB.prepare(
+        'UPDATE application_shortcuts SET label = ?, path_or_url = ?, updated_at = ? WHERE id = ? AND user_id = ?',
+      )
+        .bind(
+          parsed.data.label ?? cur.label,
+          parsed.data.pathOrUrl ?? cur.pathOrUrl,
+          nowIso,
+          shortcutId,
+          auth.userId,
+        )
+        .run();
+      const updated = await env.DB.prepare('SELECT * FROM application_shortcuts WHERE id = ?')
+        .bind(shortcutId)
+        .first<Record<string, unknown>>();
+      return jsonResponse({ shortcut: updated ? mapShortcutRow(updated) : null });
+    }
+
+    if (request.method === 'DELETE') {
+      await env.DB.prepare('DELETE FROM application_shortcuts WHERE id = ? AND user_id = ?')
+        .bind(shortcutId, auth.userId)
+        .run();
+      return jsonResponse({ ok: true });
+    }
+  }
+
+  return null;
+}
