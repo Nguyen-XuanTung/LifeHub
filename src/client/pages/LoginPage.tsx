@@ -16,10 +16,17 @@ export function LoginPage() {
   const [deviceLabel, setDeviceLabel] = useState('iPhone PWA');
   const [showPairForm, setShowPairForm] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(() => {
+    const oauthError = new URLSearchParams(window.location.search).get('error');
+    if (!oauthError) return null;
+    if (oauthError === 'access_denied') {
+      return 'Bạn đã hủy hoặc từ chối quyền đăng nhập Google.';
+    }
+    return `Đăng nhập Google không thành công (${oauthError}).`;
+  });
 
   useEffect(() => {
-    void apiFetch<AuthStatusResponse>('/api/auth/status')
+    void apiFetch<AuthStatusResponse>('/api/auth/status', { cache: 'no-store' })
       .then((res) => setStatus(res))
       .catch(() => setStatus({ googleOAuthEnabled: false, devLoginEnabled: false, environment: 'production' }));
   }, []);

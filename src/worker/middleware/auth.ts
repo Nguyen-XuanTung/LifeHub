@@ -24,7 +24,11 @@ export function parseCookies(cookieHeader: string | null): Record<string, string
     const key = part.slice(0, idx).trim();
     const value = part.slice(idx + 1).trim();
     if (key) {
-      result[key] = decodeURIComponent(value);
+      try {
+        result[key] = decodeURIComponent(value);
+      } catch {
+        result[key] = value;
+      }
     }
   }
   return result;

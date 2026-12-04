@@ -17,7 +17,11 @@ const OAUTH_NONCE_COOKIE = 'lh_oauth_nonce';
 const OAUTH_VERIFIER_COOKIE = 'lh_oauth_verifier';
 
 export function isGoogleOAuthConfigured(env: Env): boolean {
-  return Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.OWNER_EMAIL);
+  return Boolean(
+    env.GOOGLE_CLIENT_ID?.trim() &&
+      env.GOOGLE_CLIENT_SECRET?.trim() &&
+      env.OWNER_EMAIL?.trim(),
+  );
 }
 
 export async function handleGoogleAuthStart(requestUrl: URL, env: Env): Promise<Response> {
@@ -31,8 +35,9 @@ export async function handleGoogleAuthStart(requestUrl: URL, env: Env): Promise<
   const codeChallenge = await sha256Base64Url(codeVerifier);
   const isHttps = requestUrl.protocol === 'https:';
 
+  const clientId = env.GOOGLE_CLIENT_ID!.trim();
   const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
-  authUrl.searchParams.set('client_id', env.GOOGLE_CLIENT_ID!);
+  authUrl.searchParams.set('client_id', clientId);
   authUrl.searchParams.set('redirect_uri', `${requestUrl.origin}/api/auth/google/callback`);
   authUrl.searchParams.set('response_type', 'code');
   authUrl.searchParams.set('scope', 'openid email profile');
@@ -44,6 +49,7 @@ export async function handleGoogleAuthStart(requestUrl: URL, env: Env): Promise<
 
   const headers = new Headers();
   headers.set('Location', authUrl.toString());
+  headers.set('Cache-Control', 'no-store');
   headers.append(
     'Set-Cookie',
     buildCookieString({
@@ -106,13 +112,16 @@ export async function handleGoogleAuthCallback(
     return errorResponse('INVALID_OAUTH_STATE', 'Tham số xác thực OAuth không hợp lệ hoặc đã hết hạn', 400);
   }
 
+  const clientId = env.GOOGLE_CLIENT_ID!.trim();
+  const clientSecret = env.GOOGLE_CLIENT_SECRET!.trim();
+
   const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       code,
-      client_id: env.GOOGLE_CLIENT_ID!,
-      client_secret: env.GOOGLE_CLIENT_SECRET!,
+      client_id: clientId,
+      client_secret: clientSecret,
       redirect_uri: `${requestUrl.origin}/api/auth/google/callback`,
       grant_type: 'authorization_code',
       code_verifier: codeVerifier,
@@ -132,7 +141,7 @@ export async function handleGoogleAuthCallback(
   try {
     const verified = await jwtVerify(tokenJson.id_token, GOOGLE_JWKS, {
       issuer: GOOGLE_ISSUERS,
-      audience: env.GOOGLE_CLIENT_ID!,
+      audience: clientId,
     });
     payload = verified.payload as Record<string, unknown>;
   } catch {
@@ -204,6 +213,7 @@ export async function handleGoogleAuthCallback(
 
   const headers = new Headers();
   headers.set('Location', '/');
+  headers.set('Cache-Control', 'no-store');
   for (const cookie of setCookies) {
     headers.append('Set-Cookie', cookie);
   }

@@ -165,6 +165,66 @@ describe('LifeHub Worker & D1 Integration Suite', () => {
     expect(redeemReplay.status).toBe(401);
   });
 
+  it('requires all 3 Google OAuth secrets and emits PKCE redirect with no-store headers', async () => {
+    const partialEnv: Env = {
+      ...env,
+      ENVIRONMENT: 'production',
+      AUTH_DEV_BYPASS_ENABLED: 'false',
+      GOOGLE_CLIENT_ID: '12345.apps.googleusercontent.com',
+      OWNER_EMAIL: 'owner@example.com',
+    };
+    delete partialEnv.GOOGLE_CLIENT_SECRET;
+
+    const partialStatus = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/auth/status'),
+      partialEnv,
+    );
+    expect(partialStatus.status).toBe(200);
+    expect(partialStatus.headers.get('Cache-Control')).toBe('no-store');
+    expect(await partialStatus.json()).toEqual({
+      googleOAuthEnabled: false,
+      devLoginEnabled: false,
+      environment: 'production',
+    });
+
+    const fullEnv: Env = {
+      ...partialEnv,
+      GOOGLE_CLIENT_ID: ' 12345.apps.googleusercontent.com \n',
+      GOOGLE_CLIENT_SECRET: ' test-secret-value \n',
+      OWNER_EMAIL: ' owner@example.com ',
+    };
+
+    const fullStatus = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/auth/status'),
+      fullEnv,
+    );
+    expect(fullStatus.status).toBe(200);
+    expect(await fullStatus.json()).toEqual({
+      googleOAuthEnabled: true,
+      devLoginEnabled: false,
+      environment: 'production',
+    });
+
+    const startRes = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/auth/google/start'),
+      fullEnv,
+    );
+    expect(startRes.status).toBe(302);
+    expect(startRes.headers.get('Cache-Control')).toBe('no-store');
+    const location = new URL(startRes.headers.get('Location')!);
+    expect(location.origin).toBe('https://accounts.google.com');
+    expect(location.searchParams.get('client_id')).toBe('12345.apps.googleusercontent.com');
+    expect(location.searchParams.get('redirect_uri')).toBe(
+      'https://lifehub.hanpath.workers.dev/api/auth/google/callback',
+    );
+    expect(location.searchParams.get('scope')).toBe('openid email profile');
+    expect(location.searchParams.get('code_challenge_method')).toBe('S256');
+    const oauthCookies = extractCookies(startRes);
+    expect(oauthCookies['lh_oauth_state']).toBeTruthy();
+    expect(oauthCookies['lh_oauth_nonce']).toBeTruthy();
+    expect(oauthCookies['lh_oauth_verifier']).toBeTruthy();
+  });
+
   it('supports App CRUD, shortcuts, starter import, and blocks SSRF targets', async () => {
     const ssrfRes = await worker.fetch(
       new Request('http://127.0.0.1:8787/api/apps/fetch-metadata', {
