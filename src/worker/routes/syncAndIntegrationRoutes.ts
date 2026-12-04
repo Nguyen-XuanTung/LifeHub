@@ -22,6 +22,10 @@ import {
   mapSubtaskRow,
 } from '../infrastructure/db';
 import {
+  markCatalogAppDismissed,
+  reconcileStarterCatalogForUser,
+} from '../application/catalogReconciliationService';
+import {
   completeTaskWithIntegration,
   deleteTaskWithLinkedEntities,
   hydrateTasksWithSubtasks,
@@ -477,8 +481,9 @@ export async function handleSyncAndSettingsRoutes(
     return jsonResponse({ ok: true, restoredStatements: stmts.length });
   }
 
-  // Cloud Sync Pull (single snapshot)
+  // Cloud Sync Pull (single snapshot, reconciles starter catalog idempotently)
   if (url.pathname === '/api/sync/pull' && request.method === 'GET') {
+    await reconcileStarterCatalogForUser(env.DB, auth.userId);
     const [settings, categories, apps, shortcuts, reminders, events, goals, areas, projects, tasks] = await Promise.all([
       getOrCreateUserSettings(env.DB, auth.userId, env.DEFAULT_TIMEZONE),
       env.DB.prepare('SELECT * FROM categories WHERE user_id = ?').bind(auth.userId).all<Record<string, unknown>>(),
@@ -563,6 +568,9 @@ export async function handleSyncAndSettingsRoutes(
           await env.DB.prepare('DELETE FROM applications WHERE id = ? AND user_id = ?')
             .bind(m.entityId, auth.userId)
             .run();
+          if (existing?.['catalog_key']) {
+            await markCatalogAppDismissed(env.DB, auth.userId, String(existing['catalog_key']));
+          }
         } else if (existing) {
           const p = m.payload;
           await env.DB.prepare(

@@ -17,17 +17,25 @@ export function launchAppUrl(
 
   if (!target) return false;
 
-  // Record launch asynchronously so navigation has zero artificial delay
+  // Record launch asynchronously with keepalive so iOS PWA switching to Safari retains telemetry
   if (navigator.onLine) {
     void apiFetch(`/api/apps/${encodeURIComponent(app.id)}/launch`, {
       method: 'POST',
+      keepalive: true,
       json: { shortcutId: shortcut?.id ?? null },
     })
       .then(() => onAfterRecord?.())
       .catch(() => undefined);
   }
 
-  window.open(target, '_blank', 'noopener,noreferrer');
+  const opened = window.open(target, '_blank', 'noopener,noreferrer');
+  if (!opened) {
+    const a = document.createElement('a');
+    a.href = target;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.click();
+  }
   return true;
 }
 

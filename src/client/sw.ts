@@ -1,9 +1,14 @@
 /// <reference lib="webworker" />
 
 declare const self: ServiceWorkerGlobalScope;
+declare const __APP_BUILD_ID__: string | undefined;
 
-const CACHE_VERSION = 'lifehub-shell-v1';
+const APP_VERSION =
+  typeof __APP_BUILD_ID__ === 'string' && __APP_BUILD_ID__ ? __APP_BUILD_ID__ : 'dev';
+const CACHE_PREFIX = 'lifehub-shell-';
+const CACHE_VERSION = `${CACHE_PREFIX}${APP_VERSION}`;
 const HANDOFF_CACHE = 'lifehub-handoff-v1';
+
 const SHELL_URLS = [
   '/',
   '/manifest.webmanifest',
@@ -13,10 +18,26 @@ const SHELL_URLS = [
   '/icons/apple-touch-icon.png',
 ];
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_VERSION).then((cache) => cache.addAll(SHELL_URLS)).catch(() => undefined),
+async function precacheShell(): Promise<void> {
+  const cache = await caches.open(CACHE_VERSION);
+  await Promise.all(
+    SHELL_URLS.map(async (shellPath) => {
+      try {
+        const res = await fetch(
+          new Request(shellPath, { cache: 'reload', credentials: 'same-origin' }),
+        );
+        if (res.ok) {
+          await cache.put(shellPath, res);
+        }
+      } catch {
+        // Ignore single-asset failure during install so offline resume stays resilient
+      }
+    }),
   );
+}
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(precacheShell());
 });
 
 self.addEventListener('activate', (event) => {
@@ -26,7 +47,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k !== CACHE_VERSION && k !== HANDOFF_CACHE)
+            .filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_VERSION)
             .map((k) => caches.delete(k)),
         ),
       )
@@ -35,10 +56,20 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data && typeof event.data === 'object' && event.data.type === 'SKIP_WAITING') {
+  const data = event.data as { type?: string } | null | undefined;
+  if (!data || typeof data !== 'object') return;
+
+  if (data.type === 'SKIP_WAITING') {
     void self.skipWaiting();
+    return;
   }
-  if (event.data && typeof event.data === 'object' && event.data.type === 'CLEAR_PRIVATE_CACHE') {
+
+  if (data.type === 'GET_VERSION') {
+    event.ports[0]?.postMessage({ version: APP_VERSION });
+    return;
+  }
+
+  if (data.type === 'CLEAR_PRIVATE_CACHE') {
     event.waitUntil(caches.delete(HANDOFF_CACHE));
   }
 });
@@ -50,44 +81,68 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never cache private API responses in the Service Worker cache
-  if (url.pathname.startsWith('/api/')) return;
+  // Never cache API responses, build version manifest, or Service Worker script
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname === '/version.json' ||
+    url.pathname === '/sw.js'
+  ) {
+    return;
+  }
 
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          if (res.ok) {
+          if (res.ok && res.type === 'basic') {
             const copy = res.clone();
             void caches.open(CACHE_VERSION).then((c) => c.put('/', copy));
           }
           return res;
         })
         .catch(async () => {
-          const cached = await caches.match('/');
-          return cached ?? new Response('Offline', { status: 503 });
+          const currentCache = await caches.open(CACHE_VERSION);
+          const cachedCurrent = await currentCache.match('/');
+          if (cachedCurrent) return cachedCurrent;
+          const cachedAny = await caches.match('/');
+          return cachedAny ?? new Response('Offline', { status: 503 });
         }),
     );
     return;
   }
 
-  if (
-    url.pathname.startsWith('/assets/') ||
-    url.pathname.startsWith('/icons/') ||
-    url.pathname === '/manifest.webmanifest'
-  ) {
+  // Vite content-hashed static bundles are safe for cache-first within the versioned cache
+  if (url.pathname.startsWith('/assets/')) {
     event.respondWith(
-      caches.match(req).then(
-        (cached) =>
-          cached ??
-          fetch(req).then((res) => {
-            if (res.ok) {
-              const copy = res.clone();
-              void caches.open(CACHE_VERSION).then((c) => c.put(req, copy));
-            }
-            return res;
-          }),
-      ),
+      caches.open(CACHE_VERSION).then(async (cache) => {
+        const cached = await cache.match(req);
+        if (cached) return cached;
+        const res = await fetch(req);
+        if (res.ok) {
+          void cache.put(req, res.clone());
+        }
+        return res;
+      }),
+    );
+    return;
+  }
+
+  // Icons and manifest use network-first so updated icons/manifest take effect promptly
+  if (url.pathname.startsWith('/icons/') || url.pathname === '/manifest.webmanifest') {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            void caches.open(CACHE_VERSION).then((c) => c.put(req, copy));
+          }
+          return res;
+        })
+        .catch(async () => {
+          const currentCache = await caches.open(CACHE_VERSION);
+          const cached = (await currentCache.match(req)) ?? (await caches.match(req));
+          return cached ?? new Response('Offline', { status: 503 });
+        }),
     );
   }
 });

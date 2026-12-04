@@ -84,7 +84,7 @@ test.describe('LifeHub Responsive 8-Viewport Sweep & Desktop Visual QA', () => {
     // Capture desktop screenshots (1440x900)
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
-    await expect(page.getByRole('button', { name: /LingoWild/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^LingoWild/i })).toBeVisible();
     await page.screenshot({ path: resolve(SCREENSHOT_DIR, 'desktop-today-light.png') });
 
     await page.goto('/analytics');
@@ -165,7 +165,7 @@ test.describe('LifeHub Responsive 8-Viewport Sweep & Desktop Visual QA', () => {
     await page.waitForTimeout(250);
     await page.screenshot({ path: resolve(SCREENSHOT_DIR, 'desktop-tasks-dark.png') });
     await page.goto('/');
-    await expect(page.getByRole('button', { name: /LingoWild/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^LingoWild/i })).toBeVisible();
     await page.screenshot({ path: resolve(SCREENSHOT_DIR, 'desktop-today-dark.png') });
     const desktopLightPatch = page.waitForResponse(
       (r) => r.url().includes('/api/settings') && r.request().method() === 'PATCH',

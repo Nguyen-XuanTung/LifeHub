@@ -25,14 +25,15 @@ LifeHub là trung tâm quản lý hệ sinh thái ứng dụng web cá nhân dà
 | Học AI with Tùng | `Nguyen-XuanTung/LearnAIWithTung` | `main` | GitHub Pages | PRODUCTION HEALTHY | `https://nguyen-xuantung.github.io/LearnAIWithTung/` |
 | HanPath | `Nguyen-XuanTung/HanPath` | `main` | Cloudflare Workers Free | PRODUCTION HEALTHY (CI fixed `b80fa88`) | `https://hanpath.hanpath.workers.dev/` |
 | LifeHub | `Nguyen-XuanTung/LifeHub` | `main` | Cloudflare Workers Free + D1 Free | PRODUCTION VERIFIED / IOS DEVICE ACCEPTANCE PENDING | `https://lifehub.hanpath.workers.dev/` |
-| IELTSPathway | `Nguyen-XuanTung/IELTSPathway` | `main` | Cloudflare Workers Free + D1 Free | PRODUCTION DEPLOYED / AUTH SECRETS PENDING | `https://ielts-pathway.hanpath.workers.dev/` |
+| IELTSPathway | `Nguyen-XuanTung/IELTSPathway` | `main` | Cloudflare Workers Free + D1 Free | PRODUCTION HEALTHY (Auth configured) | `https://ielts-pathway.hanpath.workers.dev/` |
 
 ## Tính năng đã triển khai
 
-- Màn hình Hôm nay: hiển thị ứng dụng đã ghim (mở tối đa 2 thao tác), việc hôm nay và quá hạn kèm thêm nhanh, nhắc nhở sắp tới với nút hoàn thành/nhắc lại sau/bỏ qua, mục tiêu học tập, hoạt động trong ngày, ứng dụng mở gần đây và tùy chỉnh bố cục hiển thị.
+- Màn hình Hôm nay: hiển thị ứng dụng đã ghim (chạm một lần mở trực tiếp website đích, nút phụ hoặc nhấn giữ mở lối tắt nhanh), việc hôm nay và quá hạn kèm thêm nhanh, nhắc nhở sắp tới với nút hoàn thành/nhắc lại sau/bỏ qua, mục tiêu học tập, hoạt động trong ngày, ứng dụng mở gần đây và tùy chỉnh bố cục hiển thị.
 - Công việc, Dự án và Lĩnh vực (`/tasks`): chế độ xem Inbox, Hôm nay, Sắp tới, Quá hạn, Tất cả, Đã hoàn thành, Dự án, Lưu trữ; chuyển đổi giữa Danh sách và Bảng Kanban (kéo thả và nút di chuyển trên điện thoại); quản lý bước nhỏ (subtasks), sắp xếp thứ tự, thao tác hàng loạt, liên kết dự án/ứng dụng/lịch/nhắc nhở đồng bộ một nguồn chân lý.
 - Ghi nhận nhanh và Bảng lệnh (`N` / `Ctrl+K`): phân tích văn bản tiếng Việt tự nhiên (ngày, giờ, mức ưu tiên, lặp lại, ứng dụng liên kết, thẻ `#tag`) và tìm kiếm hợp nhất toàn bộ ứng dụng, công việc, dự án, nhắc nhở, sự kiện.
-- Thư viện ứng dụng: thêm mới bằng URL (có trích xuất metadata chống SSRF hoặc nhập tay), gán danh mục, thẻ, biểu tượng Lucide, màu nhận diện, ghim, yêu thích, ẩn, lưu trữ, sắp xếp thứ tự, tìm kiếm, chuyển chế độ lưới/danh sách, quản lý shortcut con và nhập gợi ý hệ sinh thái (HanPath, LingoWild, SystemLab, Học AI with Tùng, IELTSPathway).
+- Thư viện ứng dụng và tự đồng bộ hệ sinh thái: tự động đối soát idempotent theo `catalog_key` và `catalog_sync_state` (tài khoản mới và cũ tự có đủ 5 website IELTSPathway, HanPath, LingoWild, SystemLab, Học AI with Tùng, không ghi đè tùy chỉnh, tôn trọng xóa/lưu trữ, hỗ trợ khôi phục mặc định trong Cài đặt); thêm mới bằng URL chống SSRF, kéo thả sắp xếp thứ tự, chế độ lưới/danh sách, tìm kiếm và quản lý lối tắt con.
+- Vòng đời cập nhật PWA chuẩn cho iOS và Desktop: gắn build ID thực tế từ git SHA vào cả bundle client, `sw.js` và `/version.json` (`Cache-Control: no-store`), `updateViaCache: 'none'`, tự kiểm tra khi mở lại ứng dụng (`visibilitychange`, `pageshow`, `online`) hoặc nhấn kiểm tra trong Cài đặt, chống reload loop, chỉ tự cập nhật khi an toàn và không xóa IndexedDB hay PushSubscription.
 - Bộ máy nhắc nhở và Web Push: hỗ trợ 10 kiểu lặp (một lần, hằng ngày, theo thứ, hằng tuần, chu kỳ N ngày, ngày trong tháng xử lý cuối tháng và năm nhuận, trước hạn chót, sau thời gian chưa mở app, mục tiêu chưa xong, nhắc nhở cá nhân), giờ yên tĩnh (quiet hours), múi giờ `Asia/Ho_Chi_Minh`, mã hóa RFC 8291 (`aes128gcm`) và ký VAPID RFC 8292 thuần Web Crypto.
 - Lịch và mục tiêu: xem theo lịch trình (agenda), tuần, tháng, hạn chót; tạo/sửa/xóa sự kiện và mục tiêu; hiển thị công việc đến hạn tránh đếm trùng với sự kiện liên kết; nhập và xuất tệp `.ics`.
 - Đồng bộ ngoại tuyến và bảo mật: Web App Manifest, Service Worker, Dexie IndexedDB v2 (lưu ngoại tuyến ứng dụng, công việc, dự án, lĩnh vực và hàng đợi mutation có phát hiện xung đột phiên bản), sao lưu/khôi phục JSON, đăng nhập bằng mã truy cập cá nhân 192-bit (lưu hash SHA-256 salted trong Worker Secret, tự động thu hồi phiên cũ khi đổi mã), mã ghép nối thiết bị 120 giây, CSRF token, rate limit, khóa brute-force và header bảo mật qua `public/_headers`. Google OAuth được giữ làm tùy chọn bổ sung.
@@ -74,6 +75,7 @@ npm run test:unit
 npm run test:integration
 npm run build
 npm run test:e2e
+npm run test:e2e:upgrade
 ```
 
 Báo cáo chi tiết xem tại [docs/TEST_REPORT.md](docs/TEST_REPORT.md).

@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { reconcileStarterCatalogForUser } from '../application/catalogReconciliationService';
 import type { Env } from '../env';
 import {
   buildCookieString,
@@ -200,6 +201,8 @@ export async function handleGoogleAuthCallback(
       .bind(sub, displayName, nowIso, userId)
       .run();
   }
+
+  await reconcileStarterCatalogForUser(env.DB, userId);
 
   const isHttps = requestUrl.protocol === 'https:';
   const { setCookies } = await createSessionCookies({

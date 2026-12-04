@@ -108,13 +108,14 @@ test.describe.serial('LifeHub 24 Core E2E Flows & Mobile QA', () => {
       }
     });
 
-    // Flow 17 (part 1): Import starter ecosystem apps
+    // Flow 17 (part 1): Verify all 5 official ecosystem apps exist automatically without manual import
     await page.goto('/apps');
     await expect(page.getByRole('heading', { name: 'Thư viện ứng dụng' })).toBeVisible();
-    await page.getByRole('button', { name: 'Gợi ý hệ sinh thái', exact: true }).click();
-    await page.getByRole('button', { name: /Nhập \d+ ứng dụng/i }).click();
-    await expect(page.getByRole('heading', { name: 'LingoWild' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'IELTSPathway' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'HanPath' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'LingoWild' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'SystemLab' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Học AI with Tùng' })).toBeVisible();
 
     // Flow 3: Add custom website app
     await page.getByRole('button', { name: 'Thêm ứng dụng', exact: true }).click();
@@ -151,13 +152,15 @@ test.describe.serial('LifeHub 24 Core E2E Flows & Mobile QA', () => {
     // Capture Mobile Apps screenshot
     await page.screenshot({ path: resolve(SCREENSHOT_DIR, 'mobile-apps-light.png') });
 
-    // Flow 6: Launch website from Today pinned app (<= 2 taps)
+    // Flow 6: Direct 1-tap launch from Today pinned app + secondary shortcuts modal
     await page.goto('/');
     const popupPromise = page.waitForEvent('popup');
-    await page.getByRole('button', { name: /Wiki Học Tập/i }).click();
-    await page.getByRole('button', { name: /Mở trang chính/i }).click();
+    await page.getByRole('button', { name: /^Wiki Học Tập/i }).click();
     const popup = await popupPromise;
     await popup.close();
+    await page.getByRole('button', { name: 'Lối tắt Wiki Học Tập' }).click();
+    await expect(page.getByRole('button', { name: /Mở trang chính/i })).toBeVisible();
+    await page.getByRole('button', { name: 'Đóng hộp thoại' }).click();
 
     // Flow 8, 9, 10: Create, edit, pause/resume reminder
     await page.goto('/calendar');
@@ -215,7 +218,7 @@ test.describe.serial('LifeHub 24 Core E2E Flows & Mobile QA', () => {
     await patchDarkPromise;
     await expect(page.locator('html')).toHaveClass(/dark/);
     await page.goto('/');
-    await expect(page.getByRole('button', { name: /LingoWild/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^LingoWild/i })).toBeVisible();
     await page.screenshot({ path: resolve(SCREENSHOT_DIR, 'mobile-today-dark.png') });
     await page.reload();
     await expect(page.locator('html')).toHaveClass(/dark/);

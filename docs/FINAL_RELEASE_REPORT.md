@@ -12,7 +12,7 @@ Chưa gắn nhãn `RELEASE READY` vì còn hai bước nghiệm thu trực tiế
 | SystemLab | `Nguyen-XuanTung/SystemLab` | `main` | GitHub Pages | `https://nguyen-xuantung.github.io/SystemLab/` | PRODUCTION HEALTHY | 0 đồng |
 | Học AI with Tùng | `Nguyen-XuanTung/LearnAIWithTung` | `main` | GitHub Pages | `https://nguyen-xuantung.github.io/LearnAIWithTung/` | PRODUCTION HEALTHY | 0 đồng |
 | HanPath | `Nguyen-XuanTung/HanPath` | `main` | Cloudflare Workers Free | `https://hanpath.hanpath.workers.dev/` | PRODUCTION HEALTHY (CI fixed `b80fa88`, run `47322969355`) | 0 đồng |
-| IELTSPathway | `Nguyen-XuanTung/IELTSPathway` | `main` | Cloudflare Workers Free + D1 Free | `https://ielts-pathway.hanpath.workers.dev/` | PRODUCTION DEPLOYED / AUTH SECRETS PENDING | 0 đồng |
+| IELTSPathway | `Nguyen-XuanTung/IELTSPathway` | `main` | Cloudflare Workers Free + D1 Free | `https://ielts-pathway.hanpath.workers.dev/` | PRODUCTION HEALTHY (Auth configured) | 0 đồng |
 | LifeHub | `Nguyen-XuanTung/LifeHub` | `main` | Cloudflare Workers Free + D1 Free | `https://lifehub.hanpath.workers.dev/` | PRODUCTION VERIFIED / IOS DEVICE ACCEPTANCE PENDING | 0 đồng |
 
 ## 2. Phạm vi đã hoàn thành
@@ -21,8 +21,9 @@ Chưa gắn nhãn `RELEASE READY` vì còn hai bước nghiệm thu trực tiế
 
 - Đầy đủ các màn hình: `Hôm nay`, `Ứng dụng`, `Công việc và dự án`, `Lịch`, `Thống kê`, `Cài đặt`, `Đăng nhập`, `Trung tâm phát triển` và `/open/reminder/:occurrenceId`, bổ sung đồng bộ chuyển cảnh `lh-fade-in` và phản hồi chạm cảm ứng tôn trọng `prefers-reduced-motion`.
 - Hệ thống quản lý công việc (`/tasks`): Inbox, Hôm nay, Sắp tới, Quá hạn, Tất cả, Đã hoàn thành, Dự án/Lĩnh vực, Lưu trữ; Danh sách và Kanban; bước nhỏ (subtasks), sắp xếp lại thứ tự, thao tác hàng loạt, liên kết đồng bộ Task/Reminder/Calendar Event.
-- Bộ khởi chạy nhanh đã liên kết đầy đủ 5/5 website hệ sinh thái gồm URL mới của `IELTSPathway`.
-- Hạ tầng Cloudflare Workers Free + D1 `lifehub-db` (`c31fe445-7f4c-4a3d-a367-83efa4f10a57`), migration `0001` đến `0004`, phương thức đăng nhập cá nhân bằng mã truy cập 192-bit (`ACCESS_KEY_HASH`, không phụ thuộc Google Cloud), Cron Trigger `* * * * *` và security headers đầy đủ trên cả `/api/*` lẫn `public/_headers`.
+- Tự động đối soát danh mục hệ sinh thái idempotent theo phiên bản (`0005_catalog_reconciliation.sql`, `catalog_key`, `catalog_sync_state`): tài khoản cũ và mới đều có sẵn đủ 5 website mà không tạo trùng, bảo toàn mọi chỉnh sửa và tôn trọng thao tác xóa/lưu trữ; hỗ trợ mở trực tiếp trong 1 chạm trên Hôm nay và kéo thả sắp xếp trong Ứng dụng, kèm nút khôi phục mặc định trong Cài đặt.
+- Vòng đời cập nhật PWA theo build ID thực tế (`/version.json`, cache tên theo `lifehub-shell-<buildId>`, `updateViaCache: 'none'`, tự kiểm tra khi mở/resume/online, chống reload loop, không xóa IndexedDB hay PushSubscription) kèm mục Cập nhật ứng dụng trong Cài đặt.
+- Hạ tầng Cloudflare Workers Free + D1 `lifehub-db` (`c31fe445-7f4c-4a3d-a367-83efa4f10a57`), migration `0001` đến `0005`, phương thức đăng nhập cá nhân bằng mã truy cập 192-bit (`ACCESS_KEY_HASH`, không phụ thuộc Google Cloud), Cron Trigger `* * * * *` và security headers đầy đủ trên cả `/api/*` lẫn `public/_headers`.
 - Telemetry Cron Trigger production thực tế thu qua `npx wrangler tail lifehub --format json`: `cron = "* * * * *"`, `scheduledTime = 1796383856000`, `outcome = "ok"`, `exceptions = []`, `cpuTime = 3 ms`, `wallTime = 435 ms`.
 
 ### HanPath CI Fix (`Nguyen-XuanTung/HanPath`)

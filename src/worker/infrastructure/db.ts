@@ -70,6 +70,7 @@ export function mapApplicationRow(
   return {
     id: String(row['id']),
     userId: String(row['user_id']),
+    catalogKey: row['catalog_key'] ? String(row['catalog_key']) : null,
     categoryId: row['category_id'] ? String(row['category_id']) : null,
     name: String(row['name']),
     description: String(row['description'] ?? ''),

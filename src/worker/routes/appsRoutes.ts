@@ -1,11 +1,14 @@
 import { z } from 'zod';
-import { STARTER_APP_CATALOG } from '../../shared/domain/starterCatalog';
 import {
   CreateAppSchema,
   ShortcutSchema,
   UpdateAppSchema,
   isHttpsOnlyPublicUrl,
 } from '../../shared/domain/validation';
+import {
+  markCatalogAppDismissed,
+  reconcileStarterCatalogForUser,
+} from '../application/catalogReconciliationService';
 import type { AuthenticatedContext, Env } from '../env';
 import { mapApplicationRow, mapCategoryRow, mapShortcutRow } from '../infrastructure/db';
 import { fetchWebsiteMetadataSafe } from '../infrastructure/safeFetch';
@@ -97,86 +100,43 @@ export async function handleAppsRoutes(
     }
   }
 
-  // Import starter ecosystem apps (editable, user-triggered)
+  // Import starter ecosystem apps (idempotent reconciliation, optionally restoring dismissed items)
   if (url.pathname === '/api/apps/import-starter' && request.method === 'POST') {
     const body = await request.json().catch(() => ({}));
     const parsed = z
       .object({
         keys: z.array(z.string()).min(1).max(10).optional(),
+        restoreDismissed: z.boolean().optional(),
       })
       .safeParse(body);
 
-    const selectedKeys = parsed.success && parsed.data.keys ? new Set(parsed.data.keys) : null;
-    const templates = STARTER_APP_CATALOG.filter((t) => !selectedKeys || selectedKeys.has(t.key));
-    const nowIso = new Date().toISOString();
-    const createdIds: string[] = [];
+    const result = await reconcileStarterCatalogForUser(env.DB, auth.userId, {
+      keys: parsed.success ? (parsed.data.keys ?? null) : null,
+      restoreDismissed: parsed.success ? (parsed.data.restoreDismissed ?? true) : true,
+    });
 
-    for (let i = 0; i < templates.length; i += 1) {
-      const tpl = templates[i]!;
-      const existing = await env.DB.prepare(
-        'SELECT id FROM applications WHERE user_id = ? AND repo_url = ?',
-      )
-        .bind(auth.userId, tpl.repoUrl)
-        .first<{ id: string }>();
-      if (existing) continue;
+    return jsonResponse(
+      {
+        importedCount: result.createdIds.length,
+        appIds: result.createdIds,
+        linkedIds: result.linkedIds,
+        catalogVersion: result.catalogVersion,
+      },
+      201,
+    );
+  }
 
-      const catSlug = slugify(tpl.categoryName);
-      const catId = crypto.randomUUID();
-      await env.DB.prepare(
-        `INSERT INTO categories (id, user_id, name, slug, color, sort_order, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(user_id, slug) DO NOTHING`,
-      )
-        .bind(catId, auth.userId, tpl.categoryName, catSlug, tpl.color, i, nowIso, nowIso)
-        .run();
-
-      const actualCat = await env.DB.prepare(
-        'SELECT id FROM categories WHERE user_id = ? AND slug = ?',
-      )
-        .bind(auth.userId, catSlug)
-        .first<{ id: string }>();
-
-      const appId = crypto.randomUUID();
-      await env.DB.prepare(
-        `INSERT INTO applications
-         (id, user_id, category_id, name, description, url, url_configured, repo_url, icon_type, icon_value, color, tags_json, is_pinned, is_favorite, sort_order, dev_branch, dev_provider, dev_status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'lucide', ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
-      )
-        .bind(
-          appId,
-          auth.userId,
-          actualCat?.id ?? null,
-          tpl.name,
-          tpl.description,
-          tpl.url,
-          tpl.url ? 1 : 0,
-          tpl.repoUrl,
-          tpl.iconValue,
-          tpl.color,
-          JSON.stringify(tpl.tags),
-          tpl.url ? 1 : 0,
-          1,
-          i,
-          tpl.devBranch,
-          tpl.devProvider,
-          nowIso,
-          nowIso,
-        )
-        .run();
-
-      for (let sIdx = 0; sIdx < tpl.shortcuts.length; sIdx += 1) {
-        const sc = tpl.shortcuts[sIdx]!;
-        await env.DB.prepare(
-          `INSERT INTO application_shortcuts (id, user_id, app_id, label, path_or_url, sort_order, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-          .bind(crypto.randomUUID(), auth.userId, appId, sc.label, sc.pathOrUrl, sIdx, nowIso, nowIso)
-          .run();
-      }
-      createdIds.push(appId);
-    }
-
-    return jsonResponse({ importedCount: createdIds.length, appIds: createdIds }, 201);
+  // Restore default ecosystem apps without duplicating or overwriting user customizations
+  if (url.pathname === '/api/apps/restore-defaults' && request.method === 'POST') {
+    const result = await reconcileStarterCatalogForUser(env.DB, auth.userId, {
+      restoreDismissed: true,
+    });
+    return jsonResponse({
+      restoredCount: result.createdIds.length,
+      linkedCount: result.linkedIds.length,
+      appIds: result.createdIds,
+      catalogVersion: result.catalogVersion,
+    });
   }
 
   // Reorder applications
@@ -197,8 +157,9 @@ export async function handleAppsRoutes(
     return jsonResponse({ ok: true });
   }
 
-  // List applications + shortcuts
+  // List applications + shortcuts (reconciles starter catalog idempotently for new and existing accounts)
   if (url.pathname === '/api/apps' && request.method === 'GET') {
+    await reconcileStarterCatalogForUser(env.DB, auth.userId);
     const [appRows, shortcutRows] = await Promise.all([
       env.DB.prepare(
         'SELECT * FROM applications WHERE user_id = ? ORDER BY sort_order ASC, created_at ASC',
@@ -358,9 +319,17 @@ export async function handleAppsRoutes(
     }
 
     if (request.method === 'DELETE') {
+      const target = await env.DB.prepare(
+        'SELECT catalog_key FROM applications WHERE id = ? AND user_id = ?',
+      )
+        .bind(appId, auth.userId)
+        .first<{ catalog_key: string | null }>();
       await env.DB.prepare('DELETE FROM applications WHERE id = ? AND user_id = ?')
         .bind(appId, auth.userId)
         .run();
+      if (target?.catalog_key) {
+        await markCatalogAppDismissed(env.DB, auth.userId, target.catalog_key);
+      }
       return jsonResponse({ ok: true });
     }
   }

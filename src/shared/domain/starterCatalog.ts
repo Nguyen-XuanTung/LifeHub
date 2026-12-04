@@ -44,10 +44,33 @@ export interface StarterProjectTemplate {
   color: string;
 }
 
+export const STARTER_CATALOG_VERSION = 2;
+
 /**
  * Editable onboarding catalog derived strictly from verified repositories and live URLs.
  */
 export const STARTER_APP_CATALOG: readonly StarterAppTemplate[] = [
+  {
+    key: 'ieltspathway',
+    name: 'IELTSPathway',
+    description: 'Luyện thi IELTS Academic các kỹ năng Writing, Reading, Speaking và ôn tập lỗi sai.',
+    categoryName: 'Học tập',
+    url: 'https://ielts-pathway.hanpath.workers.dev/',
+    repoUrl: 'https://github.com/Nguyen-XuanTung/IELTSPathway',
+    iconValue: 'BookOpen',
+    color: '#315C49',
+    tags: ['ielts', 'tieng-anh'],
+    devBranch: 'main',
+    devProvider: 'Cloudflare Workers Free + D1 Free',
+    shortcuts: [
+      { label: 'Trang chủ', pathOrUrl: '/' },
+      { label: 'Writing Task 1', pathOrUrl: '/writing/task-1' },
+      { label: 'Writing Task 2', pathOrUrl: '/writing/task-2' },
+      { label: 'Reading', pathOrUrl: '/reading' },
+      { label: 'Speaking Studio', pathOrUrl: '/speaking/studio' },
+      { label: 'Flashcards', pathOrUrl: '/flashcards' },
+    ],
+  },
   {
     key: 'hanpath',
     name: 'HanPath',
@@ -116,27 +139,6 @@ export const STARTER_APP_CATALOG: readonly StarterAppTemplate[] = [
       { label: 'Ôn tập', pathOrUrl: '/#/review' },
       { label: 'Công thức', pathOrUrl: '/#/formulas' },
       { label: 'Thuật toán', pathOrUrl: '/#/algorithms' },
-    ],
-  },
-  {
-    key: 'ieltspathway',
-    name: 'IELTSPathway',
-    description: 'Luyện thi IELTS Academic các kỹ năng Writing, Reading, Speaking và ôn tập lỗi sai.',
-    categoryName: 'Học tập',
-    url: 'https://ielts-pathway.hanpath.workers.dev/',
-    repoUrl: 'https://github.com/Nguyen-XuanTung/IELTSPathway',
-    iconValue: 'BookOpen',
-    color: '#315C49',
-    tags: ['ielts', 'tieng-anh'],
-    devBranch: 'main',
-    devProvider: 'Cloudflare Workers Free + D1 Free',
-    shortcuts: [
-      { label: 'Trang chủ', pathOrUrl: '/' },
-      { label: 'Writing Task 1', pathOrUrl: '/writing/task-1' },
-      { label: 'Writing Task 2', pathOrUrl: '/writing/task-2' },
-      { label: 'Reading', pathOrUrl: '/reading' },
-      { label: 'Speaking Studio', pathOrUrl: '/speaking/studio' },
-      { label: 'Flashcards', pathOrUrl: '/flashcards' },
     ],
   },
 ];

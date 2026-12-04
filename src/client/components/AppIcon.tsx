@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   BookOpen,
   Brain,
@@ -43,7 +44,9 @@ export function AppIcon({
   color: string;
   size?: number;
 }) {
-  if (iconType === 'favicon' && /^https:\/\//i.test(iconValue)) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+
+  if (iconType === 'favicon' && /^https:\/\//i.test(iconValue) && failedSrc !== iconValue) {
     return (
       <span
         className="inline-flex shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]"
@@ -57,6 +60,7 @@ export function AppIcon({
           height={size}
           className="object-contain"
           loading="lazy"
+          onError={() => setFailedSrc(iconValue)}
         />
       </span>
     );

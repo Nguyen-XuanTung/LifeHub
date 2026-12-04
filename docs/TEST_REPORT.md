@@ -7,10 +7,11 @@
 | Lint | `npm run lint` | PASS | 0 lỗi, 0 cảnh báo (`--max-warnings 0`). |
 | Typecheck | `npm run typecheck` | PASS | `tsconfig.app.json` và `tsconfig.worker.json` đều thoát mã 0 với `strict: true`. |
 | Technical Spike Web Push | `npm run spike:webpush` | PASS | Khớp từng byte test vector RFC 8291 Appendix A; trung bình 1.52 ms/lần mã hóa + ký VAPID. |
-| Unit tests | `npm run test:unit` | PASS | 3 tệp, 23/23 test đạt (`accessKey.test.ts`: 4, `webPush.test.ts`: 3, `domain.test.ts`: 16). |
-| Integration tests | `npm run test:integration` | PASS | 1 tệp, 9/9 test đạt trên D1 SQLite thực qua `getPlatformProxy` (`worker.test.ts`, bao gồm mã truy cập cá nhân 192-bit, rate limit, khóa brute-force, hết hạn phiên, thu hồi phiên, đổi mã tự động thu hồi phiên cũ, nâng cấp 0003/0004 và đồng bộ 1 nguồn chân lý). |
-| Production build | `npm run build` | PASS | Client bundle + `sw.js` build sạch không lỗi. |
-| Playwright E2E (Chromium Mobile, Desktop & WebKit 27.2) | `npm run test:e2e` | PASS | 3/3 project chạy tách riêng qua `testMatch` (`mobile.spec.ts`, `desktop.spec.ts`, `webkit.spec.ts`), **0 test bị skip** (25 luồng chính, 9 viewport x 6 route + WebKit 27.2 `390x844`). |
+| Unit tests | `npm run test:unit` | PASS | 4 tệp, 25/25 test đạt (`pwaUpdate.test.ts`: 2, `accessKey.test.ts`: 4, `webPush.test.ts`: 3, `domain.test.ts`: 16). |
+| Integration tests | `npm run test:integration` | PASS | 1 tệp, 10/10 test đạt trên D1 SQLite thực qua `getPlatformProxy` (`worker.test.ts`, bao gồm catalog reconciliation idempotent cho tài khoản cũ và mới, tôn trọng chỉnh sửa/lưu trữ/xóa, khôi phục mặc định, mã truy cập cá nhân 192-bit, rate limit, khóa brute-force, xoay vòng mã và nâng cấp 0003/0004/0005). |
+| Production build | `npm run build` | PASS | Client bundle + `version.json` + `sw.js` đồng bộ cùng build ID thực từ git SHA. |
+| Playwright E2E (Chromium Mobile, Desktop & WebKit 27.2) | `npm run test:e2e` | PASS | 3/3 project chạy tách riêng qua `testMatch` (`mobile.spec.ts`, `desktop.spec.ts`, `webkit.spec.ts`), **0 test bị skip** (tự hiển thị đủ 5 website mặc định, mở trực tiếp 1 chạm, kéo thả, Quick Capture, Kanban, `Ctrl+K`, ngoại tuyến, quét 9 viewport x 6 route + WebKit 27.2 `390x844`). |
+| Kiểm thử nâng cấp phiên bản A sang B | `npm run test:e2e:upgrade` | PASS | Nâng cấp thực tế qua 2 bản build riêng (`v1.0.0-upgrade-a` sang `v2.0.0-upgrade-b`) trên cả Chromium và WebKit: giữ nguyên đăng nhập, task, reminder, thứ tự app, hàng đợi offline, `lifehub-handoff-v1`, 0 app trùng, dọn cache vỏ cũ và xử lý an toàn khi mất mạng lúc cập nhật. |
 | Kiểm tra hệ sinh thái trực tuyến | `node scripts/verify-ecosystem-live.mjs` | PASS | 6/6 website production (`LingoWild`, `SystemLab`, `LearnAIWithTung`, `HanPath`, `IELTSPathway`, `LifeHub`) qua 20/20 kiểm tra route/viewport với mã `200`, 0 lỗi JS, 0 ảnh hỏng, 0 tràn ngang. |
 | Cron Trigger Production | `npx wrangler tail lifehub --format json` | PASS | Sự kiện `* * * * *` (`scheduledTime: 1796383856000`) trả `outcome: "ok"`, `exceptions: []`, `cpuTime: 3 ms`, `wallTime: 435 ms`. |
 

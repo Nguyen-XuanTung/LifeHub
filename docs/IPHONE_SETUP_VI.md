@@ -36,13 +36,21 @@ Bạn có hai cách đăng nhập trực tiếp trong ứng dụng LifeHub trên
 4. Khi hộp thoại hệ thống của iOS hiện lên, chọn **Cho phép**.
 5. Nhấn **Gửi thông báo kiểm tra** để xác nhận thông báo xuất hiện trên iPhone.
 
-## 5. Khắc phục lỗi thường gặp
+## 5. Cập nhật phiên bản mới trên iPhone PWA (không cần xóa và cài lại)
+
+iOS không cho phép JavaScript chạy nền liên tục trong PWA, nên bản cập nhật mới sẽ được LifeHub tự động phát hiện ngay khi bạn mở ứng dụng, quay lại từ nền (`visibilitychange` / `pageshow`), kết nối lại Internet hoặc nhấn **Kiểm tra cập nhật ngay** trong mục **Cài đặt > Cập nhật ứng dụng**.
+
+- Khi không có hộp thoại mở hay thay đổi ngoại tuyến chờ đồng bộ, bật **Tự động cập nhật khi an toàn** sẽ tự áp dụng bản mới ở lần mở tiếp theo mà vẫn giữ nguyên phiên đăng nhập, dữ liệu và đăng ký thông báo Web Push.
+- Nếu đang thao tác dở, LifeHub hiển thị thanh nhỏ **Đã có phiên bản mới** kèm nút **Cập nhật và mở lại** và **Để sau**.
+- Giới hạn thực tế của iOS: phiên bản mới không tự tải về lúc ứng dụng đang đóng hoàn toàn; bạn chỉ cần mở LifeHub khi có mạng để ứng dụng tự nhận bản mới và không cần xóa biểu tượng trên Màn hình chính.
+
+## 6. Khắc phục lỗi thường gặp
 
 - Nút **Bật thông báo** bị vô hiệu hóa hoặc báo không hỗ trợ: kiểm tra xem bạn đã mở LifeHub từ biểu tượng Màn hình chính hay đang mở nhầm trong tab Safari.
 - Quyền hiển thị là `denied`: vào **Cài đặt** của iOS, chọn **Thông báo**, tìm **LifeHub** và bật **Cho phép thông báo**, sau đó quay lại ứng dụng tải lại trang.
 - Chạm thông báo không nhảy thẳng sang website ngoài: đây là giới hạn bảo mật của WebKit đối với `clients.openWindow` khác origin; LifeHub sẽ mở màn hình trung gian hiển thị nút **Mở [Tên ứng dụng]** để bạn chạm tiếp một lần.
 
-## 6. Danh sách nghiệm thu trên iPhone thật
+## 7. Danh sách nghiệm thu trên iPhone thật
 
 Các hạng mục sau cần được kiểm tra trực tiếp trên iPhone thực tế trước khi đánh dấu phát hành hoàn chỉnh:
 

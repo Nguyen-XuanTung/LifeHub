@@ -32,8 +32,19 @@ export function SettingsPage() {
     user,
     apps,
     settings,
+    isOnline,
     lastSyncedAt,
     pendingOutboxCount,
+    appVersion,
+    appBuiltAt,
+    latestVersion,
+    updateStatus,
+    lastUpdateCheckAt,
+    updateAvailable,
+    autoUpdateWhenSafe,
+    setAutoUpdateWhenSafe,
+    checkForUpdates,
+    applyAppUpdate,
     setThemePreference,
     refreshAll,
     logout,
@@ -53,6 +64,8 @@ export function SettingsPage() {
 
   const [pairCode, setPairCode] = useState<{ code: string; expiresAt: string } | null>(null);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
+  const [restoreCatalogMessage, setRestoreCatalogMessage] = useState<string | null>(null);
+  const [restoringCatalog, setRestoringCatalog] = useState(false);
   const [integrationAppId, setIntegrationAppId] = useState('');
   const [integrationManifestUrl, setIntegrationManifestUrl] = useState('');
   const [generatedApiKey, setGeneratedApiKey] = useState<string | null>(null);
@@ -189,6 +202,29 @@ export function SettingsPage() {
       setBackupMessage(err instanceof ApiError ? err.message : 'Tệp sao lưu không hợp lệ');
     } finally {
       e.target.value = '';
+    }
+  }
+
+  async function handleRestoreDefaultApps() {
+    setRestoringCatalog(true);
+    setRestoreCatalogMessage(null);
+    try {
+      const res = await apiFetch<{ restoredCount: number; linkedCount: number }>(
+        '/api/apps/restore-defaults',
+        { method: 'POST' },
+      );
+      await refreshAll();
+      setRestoreCatalogMessage(
+        res.restoredCount > 0
+          ? `Đã khôi phục ${res.restoredCount} ứng dụng mặc định mà không làm mất tùy chỉnh của bạn.`
+          : 'Danh sách 5 ứng dụng mặc định đã đầy đủ trong thư viện.',
+      );
+    } catch (err) {
+      setRestoreCatalogMessage(
+        err instanceof ApiError ? err.message : 'Không thể khôi phục danh sách ứng dụng mặc định.',
+      );
+    } finally {
+      setRestoringCatalog(false);
     }
   }
 
@@ -516,6 +552,98 @@ export function SettingsPage() {
         </ul>
       </section>
 
+      {/* App Updates (PWA Version Lifecycle) */}
+      <section className="lh-card space-y-4 p-5" aria-labelledby="app-update-heading">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 id="app-update-heading" className="text-base font-semibold">
+              Cập nhật ứng dụng
+            </h2>
+            <p className="text-xs text-[var(--muted)]">
+              Kiểm tra và áp dụng phiên bản LifeHub mới mà không cần xóa ứng dụng khỏi màn hình chính.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="lh-btn-secondary min-h-[38px] px-3 text-xs"
+              disabled={!isOnline || updateStatus === 'checking' || updateStatus === 'updating'}
+              onClick={() => void checkForUpdates({ manual: true, allowAutoApply: false })}
+            >
+              <RefreshCw
+                size={14}
+                className={updateStatus === 'checking' ? 'animate-spin' : ''}
+                aria-hidden="true"
+              />
+              <span>
+                {updateStatus === 'checking' ? 'Đang kiểm tra...' : 'Kiểm tra cập nhật ngay'}
+              </span>
+            </button>
+            {updateAvailable ? (
+              <button
+                type="button"
+                className="lh-btn-primary min-h-[38px] px-3 text-xs"
+                disabled={!isOnline || updateStatus === 'updating'}
+                onClick={applyAppUpdate}
+              >
+                {updateStatus === 'updating' ? 'Đang cập nhật...' : 'Cập nhật và mở lại'}
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        <dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-3">
+            <dt className="text-[var(--muted)]">Phiên bản hiện tại</dt>
+            <dd className="mt-1 font-mono text-sm font-semibold text-[var(--text)]" data-testid="app-current-version">
+              {appVersion}
+            </dd>
+            <dd className="mt-0.5 text-[11px] text-[var(--muted)]">
+              Build: {new Date(appBuiltAt).toLocaleString('vi-VN')}
+            </dd>
+          </div>
+
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-3">
+            <dt className="text-[var(--muted)]">Trạng thái cập nhật</dt>
+            <dd className="mt-1 text-sm font-semibold text-[var(--text)]" data-testid="app-update-status">
+              {updateAvailable
+                ? `Đã có phiên bản mới${latestVersion ? ` (${latestVersion})` : ''}`
+                : updateStatus === 'checking'
+                  ? 'Đang kiểm tra...'
+                  : updateStatus === 'updating'
+                    ? 'Đang áp dụng bản mới...'
+                    : updateStatus === 'offline'
+                      ? 'Đang ngoại tuyến'
+                      : updateStatus === 'error'
+                        ? 'Chưa thể kiểm tra'
+                        : 'Đang dùng phiên bản mới nhất'}
+            </dd>
+          </div>
+
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-3">
+            <dt className="text-[var(--muted)]">Kiểm tra gần nhất</dt>
+            <dd className="mt-1 text-sm font-medium text-[var(--text)]">
+              {lastUpdateCheckAt ? new Date(lastUpdateCheckAt).toLocaleString('vi-VN') : 'Chưa kiểm tra'}
+            </dd>
+          </div>
+        </dl>
+
+        <label className="flex items-center gap-2.5 text-sm">
+          <input
+            type="checkbox"
+            checked={autoUpdateWhenSafe}
+            onChange={(e) => setAutoUpdateWhenSafe(e.target.checked)}
+            className="h-4 w-4 accent-[var(--primary)]"
+          />
+          <span>
+            Tự động cập nhật khi an toàn
+            <span className="block text-xs text-[var(--muted)]">
+              Chỉ tự tải lại khi mở hoặc quay lại ứng dụng mà không có hộp thoại hay dữ liệu ngoại tuyến chưa đồng bộ.
+            </span>
+          </span>
+        </label>
+      </section>
+
       {/* Backup & Integrations */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <section className="lh-card space-y-3 p-5" aria-labelledby="backup-heading">
@@ -523,7 +651,7 @@ export function SettingsPage() {
             Sao lưu và khôi phục dữ liệu
           </h2>
           <p className="text-xs text-[var(--muted)]">
-            Xuất toàn bộ ứng dụng, shortcut, lịch nhắc, sự kiện và mục tiêu ra tệp JSON chuẩn lifehub-backup/v1.
+            Xuất toàn bộ ứng dụng, shortcut, lịch nhắc, sự kiện và mục tiêu ra tệp JSON chuẩn lifehub-backup/v1 hoặc khôi phục lại các website mặc định đã xóa.
           </p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="lh-btn-secondary" onClick={() => void handleExportBackup()}>
@@ -535,7 +663,21 @@ export function SettingsPage() {
               <span>Khôi phục từ JSON</span>
               <input type="file" accept="application/json" className="hidden" onChange={(e) => void handleImportBackup(e)} />
             </label>
+            <button
+              type="button"
+              className="lh-btn-secondary"
+              disabled={!isOnline || restoringCatalog}
+              onClick={() => void handleRestoreDefaultApps()}
+            >
+              <RefreshCw size={15} className={restoringCatalog ? 'animate-spin' : ''} aria-hidden="true" />
+              <span>Khôi phục danh sách ứng dụng mặc định</span>
+            </button>
           </div>
+          {restoreCatalogMessage ? (
+            <p className="text-xs font-medium text-[var(--primary)]" role="status">
+              {restoreCatalogMessage}
+            </p>
+          ) : null}
           {backupMessage ? (
             <p className="text-xs font-medium text-[var(--primary)]" role="status">
               {backupMessage}

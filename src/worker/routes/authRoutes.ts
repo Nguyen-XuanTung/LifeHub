@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { AuthenticatedContext, Env } from '../env';
+import { reconcileStarterCatalogForUser } from '../application/catalogReconciliationService';
 import {
   computeAccessKeyFingerprint,
   isAccessKeyConfigured,
@@ -62,6 +63,7 @@ async function ensureOwnerUser(env: Env): Promise<{ id: string; email: string; d
     user = { id: userId, email, display_name: 'Chủ sở hữu LifeHub' };
   }
 
+  await reconcileStarterCatalogForUser(env.DB, user.id);
   return user;
 }
 

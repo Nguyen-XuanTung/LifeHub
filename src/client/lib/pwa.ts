@@ -7,6 +7,9 @@ export interface PwaCapabilities {
   permission: NotificationPermission | 'unsupported';
 }
 
+export const AUTO_UPDATE_STORAGE_KEY = 'lh_auto_update_when_safe';
+export const AUTO_RELOAD_GUARD_KEY = 'lh_last_update_reload';
+
 export function detectPwaCapabilities(): PwaCapabilities {
   const nav = window.navigator as Navigator & { standalone?: boolean };
   const isStandalone =
@@ -27,6 +30,51 @@ export function detectPwaCapabilities(): PwaCapabilities {
   };
 }
 
+export function isSafeToAutoApplyUpdate(params: {
+  isOnline: boolean;
+  pendingOutboxCount: number;
+  hasOpenDialog: boolean;
+  hasActiveFormInput: boolean;
+}): boolean {
+  return (
+    params.isOnline &&
+    params.pendingOutboxCount === 0 &&
+    !params.hasOpenDialog &&
+    !params.hasActiveFormInput
+  );
+}
+
+export function canTriggerAutoReload(
+  targetVersion: string,
+  storage: Pick<Storage, 'getItem'> | null,
+  nowMs = Date.now(),
+): boolean {
+  if (!storage || !targetVersion) return true;
+  try {
+    const raw = storage.getItem(AUTO_RELOAD_GUARD_KEY);
+    if (!raw) return true;
+    const parsed = JSON.parse(raw) as { version?: string; at?: number };
+    if (parsed.version === targetVersion) return false;
+    if (typeof parsed.at === 'number' && nowMs - parsed.at < 15_000) return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+export function markAutoReloadAttempt(
+  targetVersion: string,
+  storage: Pick<Storage, 'setItem'> | null,
+  nowMs = Date.now(),
+): void {
+  if (!storage || !targetVersion) return;
+  try {
+    storage.setItem(AUTO_RELOAD_GUARD_KEY, JSON.stringify({ version: targetVersion, at: nowMs }));
+  } catch {
+    // Ignore storage restriction
+  }
+}
+
 export function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
@@ -43,19 +91,30 @@ export async function registerLifeHubServiceWorker(
 ): Promise<ServiceWorkerRegistration | null> {
   if (!('serviceWorker' in navigator)) return null;
   try {
-    const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    const reg = await navigator.serviceWorker.register('/sw.js', {
+      scope: '/',
+      updateViaCache: 'none',
+    });
+
+    const trackInstalling = (worker: ServiceWorker | null) => {
+      if (!worker) return;
+      worker.addEventListener('statechange', () => {
+        if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+          onUpdateAvailable(worker);
+        }
+      });
+    };
+
     if (reg.waiting) {
       onUpdateAvailable(reg.waiting);
     }
+    if (reg.installing) {
+      trackInstalling(reg.installing);
+    }
     reg.addEventListener('updatefound', () => {
-      const installing = reg.installing;
-      if (!installing) return;
-      installing.addEventListener('statechange', () => {
-        if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-          onUpdateAvailable(installing);
-        }
-      });
+      trackInstalling(reg.installing);
     });
+
     if (navigator.storage && navigator.storage.persist) {
       void navigator.storage.persist().catch(() => undefined);
     }

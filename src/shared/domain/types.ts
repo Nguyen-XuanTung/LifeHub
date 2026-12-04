@@ -60,6 +60,7 @@ export interface ApplicationShortcut {
 export interface Application {
   id: string;
   userId: string;
+  catalogKey?: string | null;
   categoryId: string | null;
   name: string;
   description: string;

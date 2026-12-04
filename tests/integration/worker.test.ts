@@ -76,6 +76,7 @@ beforeAll(async () => {
 
   await applySqlFile(env.DB, resolve(process.cwd(), 'migrations/0003_tasks_projects_areas.sql'));
   await applySqlFile(env.DB, resolve(process.cwd(), 'migrations/0004_session_key_version.sql'));
+  await applySqlFile(env.DB, resolve(process.cwd(), 'migrations/0005_catalog_reconciliation.sql'));
 });
 
 afterAll(async () => {
@@ -578,6 +579,7 @@ describe('LifeHub Worker & D1 Integration Suite', () => {
     );
     expect(ssrfRes.status).toBe(400);
 
+    // Starter apps are already reconciled automatically on login; calling import-starter again is idempotent (0 duplicates)
     const starterRes = await worker.fetch(
       new Request('http://127.0.0.1:8787/api/apps/import-starter', {
         method: 'POST',
@@ -588,14 +590,150 @@ describe('LifeHub Worker & D1 Integration Suite', () => {
     );
     expect(starterRes.status).toBe(201);
     const starterJson = (await starterRes.json()) as { importedCount: number };
-    expect(starterJson.importedCount).toBe(5);
+    expect(starterJson.importedCount).toBe(0);
 
     const listRes = await worker.fetch(
       new Request('http://127.0.0.1:8787/api/apps', { headers: authedHeaders() }),
       env,
     );
-    const listJson = (await listRes.json()) as { apps: Array<{ id: string; name: string }> };
-    expect(listJson.apps.length).toBeGreaterThanOrEqual(4);
+    const listJson = (await listRes.json()) as {
+      apps: Array<{ id: string; name: string; catalogKey?: string | null; url: string | null }>;
+    };
+    expect(listJson.apps.length).toBe(5);
+    const catalogKeys = new Set(listJson.apps.map((a) => a.catalogKey));
+    expect(catalogKeys).toEqual(
+      new Set(['ieltspathway', 'hanpath', 'lingowild', 'systemlab', 'learnaiwithtung']),
+    );
+  });
+
+  it('reconciles starter catalog idempotently for legacy accounts, respects edits/archives/deletions, and supports restore-defaults', async () => {
+    const nowIso = new Date().toISOString();
+    const legacyUserId = 'legacy-reconcile-u1';
+    const legacyToken = 'legacy-session-token-1234567890';
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(legacyToken));
+    const tokenHash = Buffer.from(digest)
+      .toString('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/g, '');
+
+    await env.DB.prepare(
+      `INSERT INTO users (id, email, display_name, created_at, updated_at)
+       VALUES (?, 'legacy@lifehub.local', 'Legacy Owner', ?, ?)`,
+    )
+      .bind(legacyUserId, nowIso, nowIso)
+      .run();
+
+    await env.DB.prepare(
+      `INSERT INTO sessions (id, user_id, token_hash, device_label, expires_at, last_seen_at, created_at)
+       VALUES ('legacy-sess-1', ?, ?, 'Legacy Device', '2099-01-01T00:00:00.000Z', ?, ?)`,
+    )
+      .bind(legacyUserId, tokenHash, nowIso, nowIso)
+      .run();
+
+    // Legacy user had customized IELTSPathway (missing URL, custom name, no catalog_key) + a custom personal app
+    await env.DB.prepare(
+      `INSERT INTO applications (id, user_id, name, description, url, url_configured, repo_url, icon_type, icon_value, color, tags_json, is_pinned, sort_order, created_at, updated_at)
+       VALUES ('legacy-ielts', ?, 'IELTS của tôi', 'Custom desc', NULL, 0, 'https://github.com/Nguyen-XuanTung/IELTSPathway', 'lucide', 'Sparkles', '#112233', '["custom"]', 1, 0, ?, ?)`,
+    )
+      .bind(legacyUserId, nowIso, nowIso)
+      .run();
+
+    await env.DB.prepare(
+      `INSERT INTO applications (id, user_id, name, description, url, url_configured, icon_type, icon_value, color, tags_json, is_pinned, sort_order, created_at, updated_at)
+       VALUES ('legacy-custom', ?, 'Wiki riêng', 'Custom wiki', 'https://example.org', 1, 'lucide', 'Globe', '#445566', '[]', 0, 1, ?, ?)`,
+    )
+      .bind(legacyUserId, nowIso, nowIso)
+      .run();
+
+    const legacyCsrf = 'legacy-csrf-token-xyz';
+    const legacyHeaders = (extra?: Record<string, string>): HeadersInit => ({
+      Cookie: `lh_session=${legacyToken}; lh_csrf=${legacyCsrf}`,
+      'X-CSRF-Token': legacyCsrf,
+      Origin: 'http://127.0.0.1:8787',
+      ...extra,
+    });
+
+    // First sync pull reconciles missing 4 official apps, backfills IELTSPathway URL + catalogKey, preserves custom name & custom app
+    const pull1 = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/sync/pull', { headers: legacyHeaders() }),
+      env,
+    );
+    expect(pull1.status).toBe(200);
+    const pull1Data = (await pull1.json()) as {
+      applications: Array<{
+        id: string;
+        name: string;
+        url: string | null;
+        iconValue: string;
+        catalogKey?: string | null;
+        isArchived: boolean;
+      }>;
+    };
+    expect(pull1Data.applications.length).toBe(6);
+
+    const reconciledIelts = pull1Data.applications.find((a) => a.id === 'legacy-ielts');
+    expect(reconciledIelts?.name).toBe('IELTS của tôi');
+    expect(reconciledIelts?.iconValue).toBe('Sparkles');
+    expect(reconciledIelts?.url).toBe('https://ielts-pathway.hanpath.workers.dev/');
+    expect(reconciledIelts?.catalogKey).toBe('ieltspathway');
+    expect(pull1Data.applications.some((a) => a.id === 'legacy-custom' && a.name === 'Wiki riêng')).toBe(true);
+
+    // User archives SystemLab and deletes LingoWild
+    const sysLab = pull1Data.applications.find((a) => a.catalogKey === 'systemlab')!;
+    const lingo = pull1Data.applications.find((a) => a.catalogKey === 'lingowild')!;
+
+    await worker.fetch(
+      new Request(`http://127.0.0.1:8787/api/apps/${sysLab.id}`, {
+        method: 'PATCH',
+        headers: legacyHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ isArchived: true }),
+      }),
+      env,
+    );
+    await worker.fetch(
+      new Request(`http://127.0.0.1:8787/api/apps/${lingo.id}`, {
+        method: 'DELETE',
+        headers: legacyHeaders(),
+      }),
+      env,
+    );
+
+    // Subsequent sync pull MUST respect archive and deletion (must NOT re-create LingoWild)
+    const pull2 = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/sync/pull', { headers: legacyHeaders() }),
+      env,
+    );
+    const pull2Data = (await pull2.json()) as {
+      applications: Array<{ id: string; catalogKey?: string | null; isArchived: boolean }>;
+    };
+    expect(pull2Data.applications.length).toBe(5);
+    expect(pull2Data.applications.some((a) => a.catalogKey === 'lingowild')).toBe(false);
+    expect(pull2Data.applications.find((a) => a.catalogKey === 'systemlab')?.isArchived).toBe(true);
+
+    // Explicit restore-defaults restores ONLY deleted LingoWild without duplicating or overwriting customizations
+    const restoreRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/apps/restore-defaults', {
+        method: 'POST',
+        headers: legacyHeaders(),
+      }),
+      env,
+    );
+    expect(restoreRes.status).toBe(200);
+    const restoreJson = (await restoreRes.json()) as { restoredCount: number };
+    expect(restoreJson.restoredCount).toBe(1);
+
+    const pull3 = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/sync/pull', { headers: legacyHeaders() }),
+      env,
+    );
+    const pull3Data = (await pull3.json()) as {
+      applications: Array<{ id: string; name: string; catalogKey?: string | null; isArchived: boolean }>;
+    };
+    expect(pull3Data.applications.length).toBe(6);
+    expect(pull3Data.applications.some((a) => a.catalogKey === 'lingowild')).toBe(true);
+    expect(pull3Data.applications.find((a) => a.id === 'legacy-ielts')?.name).toBe('IELTS của tôi');
+    expect(pull3Data.applications.find((a) => a.catalogKey === 'systemlab')?.isArchived).toBe(true);
   });
 
   it('dispatches scheduled Web Push notifications idempotently, handles 410 expiry and 503 retry', async () => {

@@ -6,6 +6,7 @@ import {
   Download,
   ExternalLink,
   EyeOff,
+  GripVertical,
   LayoutGrid,
   Link2,
   List,
@@ -83,6 +84,8 @@ export function AppsPage() {
   const [selectedStarterKeys, setSelectedStarterKeys] = useState<string[]>(
     STARTER_APP_CATALOG.map((s) => s.key),
   );
+  const [draggedAppId, setDraggedAppId] = useState<string | null>(null);
+  const [dragOverAppId, setDragOverAppId] = useState<string | null>(null);
 
   const shortcutModalApp = useMemo(
     () => apps.find((a) => a.id === shortcutModalAppId) ?? null,
@@ -250,6 +253,22 @@ export function AppsPage() {
     await apiFetch('/api/apps/reorder', {
       method: 'PUT',
       json: { orderedIds },
+    });
+    await refreshAll();
+  }
+
+  async function handleDropReorder(sourceId: string, targetId: string) {
+    if (sourceId === targetId) return;
+    const fromIdx = filteredApps.findIndex((a) => a.id === sourceId);
+    const toIdx = filteredApps.findIndex((a) => a.id === targetId);
+    if (fromIdx === -1 || toIdx === -1) return;
+    const reordered = [...filteredApps];
+    const [moved] = reordered.splice(fromIdx, 1);
+    if (!moved) return;
+    reordered.splice(toIdx, 0, moved);
+    await apiFetch('/api/apps/reorder', {
+      method: 'PUT',
+      json: { orderedIds: reordered.map((a) => a.id) },
     });
     await refreshAll();
   }
@@ -459,29 +478,75 @@ export function AppsPage() {
             return (
               <article
                 key={app.id}
-                className="lh-card lh-card-hover flex flex-col justify-between p-4"
+                draggable
+                onDragStart={(e) => {
+                  setDraggedAppId(app.id);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', app.id);
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dragOverAppId !== app.id) setDragOverAppId(app.id);
+                }}
+                onDragLeave={() => {
+                  if (dragOverAppId === app.id) setDragOverAppId(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const srcId = draggedAppId || e.dataTransfer.getData('text/plain');
+                  setDraggedAppId(null);
+                  setDragOverAppId(null);
+                  if (srcId) void handleDropReorder(srcId, app.id);
+                }}
+                onDragEnd={() => {
+                  setDraggedAppId(null);
+                  setDragOverAppId(null);
+                }}
+                className={`lh-card lh-card-hover flex flex-col justify-between p-4 ${
+                  dragOverAppId === app.id && draggedAppId !== app.id
+                    ? 'border-[var(--primary)] ring-1 ring-[var(--primary)]'
+                    : ''
+                } ${draggedAppId === app.id ? 'opacity-65' : ''}`}
               >
                 <div>
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <AppIcon
-                        iconType={app.iconType}
-                        iconValue={app.iconValue}
-                        color={app.color}
-                        size={20}
-                      />
-                      <div className="min-w-0">
-                        <h2 className="truncate text-base font-semibold text-[var(--text)]">
-                          {app.name}
-                        </h2>
-                        <span
-                          className={`inline-block text-xs font-medium ${
-                            configured ? 'text-[var(--primary)]' : 'text-[var(--warning)]'
-                          }`}
-                        >
-                          {configured ? 'Đã cấu hình URL' : 'Chưa cấu hình URL'}
-                        </span>
-                      </div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <span
+                        className="inline-flex h-8 w-5 shrink-0 cursor-grab items-center justify-center text-[var(--muted)] active:cursor-grabbing"
+                        title="Kéo để đổi thứ tự"
+                        aria-hidden="true"
+                      >
+                        <GripVertical size={15} />
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          configured
+                            ? launchAppUrl(app, undefined, () => void refreshAll())
+                            : openEditModal(app)
+                        }
+                        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                      >
+                        <AppIcon
+                          iconType={app.iconType}
+                          iconValue={app.iconValue}
+                          color={app.color}
+                          size={20}
+                        />
+                        <div className="min-w-0">
+                          <h2 className="truncate text-base font-semibold text-[var(--text)]">
+                            {app.name}
+                          </h2>
+                          <span
+                            className={`inline-block text-xs font-medium ${
+                              configured ? 'text-[var(--primary)]' : 'text-[var(--warning)]'
+                            }`}
+                          >
+                            {configured ? 'Đã cấu hình URL' : 'Chưa cấu hình URL'}
+                          </span>
+                        </div>
+                      </button>
                     </div>
 
                     <div className="flex items-center gap-1">

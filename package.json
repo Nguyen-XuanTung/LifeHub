@@ -16,6 +16,7 @@
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
     "test:e2e": "npm run db:migrate:local && playwright test",
+    "test:e2e:upgrade": "node scripts/verify-pwa-upgrade.mjs",
     "spike:webpush": "node scripts/spike-webpush.mjs",
     "auth:setup-key": "node scripts/setup-access-key.mjs",
     "auth:rotate-key": "node scripts/setup-access-key.mjs --rotate",

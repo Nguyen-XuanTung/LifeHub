@@ -11,7 +11,7 @@ Tài liệu này mô tả quy trình triển khai LifeHub lên gói Cloudflare W
 
 - Live URL LifeHub: `https://lifehub.hanpath.workers.dev`
 - Cloudflare D1 Database: `lifehub-db` (`database_id`: `c31fe445-7f4c-4a3d-a367-83efa4f10a57`, khu vực APAC)
-- Các migration đã áp dụng trên remote: `0001_initial_schema.sql`, `0002_integration_and_sync.sql`, `0003_tasks_projects_areas.sql`, `0004_session_key_version.sql`
+- Các migration đã áp dụng trên remote: `0001_initial_schema.sql`, `0002_integration_and_sync.sql`, `0003_tasks_projects_areas.sql`, `0004_session_key_version.sql`, `0005_catalog_reconciliation.sql`
 - Các secret trên Worker `lifehub`: `OWNER_EMAIL`, `ACCESS_KEY_HASH`, `VAPID_SUBJECT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`
 
 Nếu cần tái tạo trên tài khoản mới:

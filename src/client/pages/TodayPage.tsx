@@ -7,6 +7,7 @@ import {
   Clock,
   ExternalLink,
   Layers,
+  MoreHorizontal,
   Plus,
   SkipForward,
   SlidersHorizontal,
@@ -197,8 +198,7 @@ export function TodayPage() {
   }
 
   function handleOpenAppPrimary(app: Application) {
-    const shortcuts = app.shortcuts ?? [];
-    if (shortcuts.length > 0 || !app.url) {
+    if (!app.url || !isValidSafeWebUrl(app.url, true)) {
       setSelectedApp(app);
       return;
     }
@@ -297,32 +297,48 @@ export function TodayPage() {
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
               {pinnedApps.map((app) => {
                 const configured = Boolean(app.url && isValidSafeWebUrl(app.url, true));
+                const shortcuts = app.shortcuts ?? [];
                 return (
-                  <button
+                  <div
                     key={app.id}
-                    type="button"
-                    onClick={() => handleOpenAppPrimary(app)}
-                    className="lh-card flex min-h-[76px] items-center gap-3 p-3.5 text-left transition-colors hover:border-[var(--primary)]"
+                    className="lh-card lh-card-hover flex min-h-[76px] items-center gap-1 pr-2 transition-colors hover:border-[var(--primary)]"
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setSelectedApp(app);
+                    }}
                   >
-                    <AppIcon
-                      iconType={app.iconType}
-                      iconValue={app.iconValue}
-                      color={app.color}
-                      size={20}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-semibold text-[var(--text)]">
-                        {app.name}
+                    <button
+                      type="button"
+                      onClick={() => handleOpenAppPrimary(app)}
+                      className="flex min-w-0 flex-1 items-center gap-3 p-3.5 pr-1 text-left"
+                    >
+                      <AppIcon
+                        iconType={app.iconType}
+                        iconValue={app.iconValue}
+                        color={app.color}
+                        size={20}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-semibold text-[var(--text)]">
+                          {app.name}
+                        </div>
+                        <div className="truncate text-xs text-[var(--muted)]">
+                          {configured ? 'Mở trực tiếp' : 'Chưa cấu hình URL'}
+                        </div>
                       </div>
-                      <div className="truncate text-xs text-[var(--muted)]">
-                        {configured
-                          ? app.shortcuts && app.shortcuts.length > 0
-                            ? `${app.shortcuts.length} lối tắt`
-                            : 'Mở nhanh'
-                          : 'Chưa cấu hình URL'}
-                      </div>
-                    </div>
-                  </button>
+                    </button>
+                    {shortcuts.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedApp(app)}
+                        aria-label={`Lối tắt ${app.name}`}
+                        title={`Lối tắt (${shortcuts.length})`}
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--muted)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
+                      >
+                        <MoreHorizontal size={16} aria-hidden="true" />
+                      </button>
+                    ) : null}
+                  </div>
                 );
               })}
             </div>

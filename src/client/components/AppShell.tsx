@@ -38,8 +38,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     settings,
     isDark,
     conflicts,
-    waitingSw,
-    applyWaitingSw,
+    updateAvailable,
+    updateDismissed,
+    updateStatus,
+    applyAppUpdate,
+    dismissUpdateBanner,
     resolveConflictKeepServer,
     setThemePreference,
     refreshAll,
@@ -230,14 +233,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
 
         {/* Update & Sync Banners */}
-        {waitingSw ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--primary-soft)] px-4 py-2.5 text-sm">
-            <span className="font-medium text-[var(--primary)]">
-              Đã có phiên bản LifeHub mới sẵn sàng cập nhật.
-            </span>
-            <button type="button" className="lh-btn-primary min-h-[36px] px-3" onClick={applyWaitingSw}>
-              Cập nhật ngay
-            </button>
+        {updateAvailable && !updateDismissed ? (
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--primary-soft)] px-4 py-2 text-sm"
+            role="status"
+          >
+            <span className="font-medium text-[var(--primary)]">Đã có phiên bản mới</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="lh-btn-secondary min-h-[34px] px-2.5 text-xs"
+                onClick={dismissUpdateBanner}
+                disabled={updateStatus === 'updating'}
+              >
+                Để sau
+              </button>
+              <button
+                type="button"
+                className="lh-btn-primary min-h-[34px] px-3 text-xs"
+                onClick={applyAppUpdate}
+                disabled={updateStatus === 'updating' || !isOnline}
+              >
+                {updateStatus === 'updating' ? 'Đang cập nhật...' : 'Cập nhật và mở lại'}
+              </button>
+            </div>
           </div>
         ) : null}
 

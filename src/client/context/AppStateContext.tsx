@@ -17,13 +17,29 @@ import type {
   UserSettings,
 } from '@shared/domain/types';
 import { ApiError, apiFetch } from '../lib/apiClient';
+import { APP_BUILD_INFO, fetchLatestBuildInfo } from '../lib/buildInfo';
 import {
   clearAllLocalData,
   loadOfflineSnapshot,
   offlineDb,
   saveOfflineSnapshot,
 } from '../lib/offlineDb';
-import { registerLifeHubServiceWorker } from '../lib/pwa';
+import {
+  AUTO_UPDATE_STORAGE_KEY,
+  canTriggerAutoReload,
+  isSafeToAutoApplyUpdate,
+  markAutoReloadAttempt,
+  registerLifeHubServiceWorker,
+} from '../lib/pwa';
+
+export type AppUpdateStatus =
+  | 'idle'
+  | 'checking'
+  | 'up-to-date'
+  | 'available'
+  | 'updating'
+  | 'offline'
+  | 'error';
 
 export interface AuthUser {
   id: string;
@@ -41,6 +57,14 @@ interface AppStateContextValue {
   lastSyncedAt: string | null;
   conflicts: SyncConflict[];
   waitingSw: ServiceWorker | null;
+  appVersion: string;
+  appBuiltAt: string;
+  latestVersion: string | null;
+  updateStatus: AppUpdateStatus;
+  lastUpdateCheckAt: string | null;
+  updateAvailable: boolean;
+  updateDismissed: boolean;
+  autoUpdateWhenSafe: boolean;
   categories: Category[];
   apps: Application[];
   reminders: Reminder[];
@@ -85,6 +109,10 @@ interface AppStateContextValue {
   flushOutbox: () => Promise<void>;
   resolveConflictKeepServer: (mutationId: string) => Promise<void>;
   applyWaitingSw: () => void;
+  applyAppUpdate: () => void;
+  checkForUpdates: (options?: { manual?: boolean; allowAutoApply?: boolean }) => Promise<void>;
+  dismissUpdateBanner: () => void;
+  setAutoUpdateWhenSafe: (enabled: boolean) => void;
   setThemePreference: (theme: ThemeMode) => Promise<void>;
   logout: () => Promise<void>;
   setAuthenticatedUser: (u: AuthUser | null) => void;
@@ -131,6 +159,26 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<SyncConflict[]>([]);
   const [waitingSw, setWaitingSw] = useState<ServiceWorker | null>(null);
+  const [latestVersion, setLatestVersion] = useState<string | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus>('idle');
+  const [lastUpdateCheckAt, setLastUpdateCheckAt] = useState<string | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [autoUpdateWhenSafe, setAutoUpdateWhenSafeState] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(AUTO_UPDATE_STORAGE_KEY);
+      if (saved === 'false') return false;
+    } catch {
+      // Ignore storage restriction
+    }
+    return true;
+  });
+
+  const swRegRef = useRef<ServiceWorkerRegistration | null>(null);
+  const waitingSwRef = useRef<ServiceWorker | null>(null);
+  const lastCheckMsRef = useRef<number>(0);
+  const reloadingRef = useRef<boolean>(false);
+  const pendingOutboxRef = useRef<number>(0);
+  const autoUpdateRef = useRef<boolean>(autoUpdateWhenSafe);
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [apps, setApps] = useState<Application[]>([]);
@@ -549,24 +597,205 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setTasks([]);
   }, []);
 
-  const applyWaitingSw = useCallback(() => {
-    if (!waitingSw) return;
-    waitingSw.postMessage({ type: 'SKIP_WAITING' });
-    setWaitingSw(null);
-    window.location.reload();
-  }, [waitingSw]);
+  useEffect(() => {
+    pendingOutboxRef.current = pendingOutboxCount;
+  }, [pendingOutboxCount]);
 
   useEffect(() => {
-    void registerLifeHubServiceWorker((sw) => setWaitingSw(sw));
+    autoUpdateRef.current = autoUpdateWhenSafe;
+  }, [autoUpdateWhenSafe]);
+
+  const setAutoUpdateWhenSafe = useCallback((enabled: boolean) => {
+    setAutoUpdateWhenSafeState(enabled);
+    autoUpdateRef.current = enabled;
+    try {
+      localStorage.setItem(AUTO_UPDATE_STORAGE_KEY, String(enabled));
+    } catch {
+      // Ignore storage restriction
+    }
+  }, []);
+
+  const dismissUpdateBanner = useCallback(() => {
+    setUpdateDismissed(true);
+  }, []);
+
+  const triggerReloadOnce = useCallback(() => {
+    if (reloadingRef.current) return;
+    reloadingRef.current = true;
+    window.location.reload();
+  }, []);
+
+  const applyAppUpdate = useCallback(() => {
+    if (!navigator.onLine) {
+      setUpdateStatus('offline');
+      return;
+    }
+
+    const targetVer = latestVersion ?? 'sw-update';
+    markAutoReloadAttempt(targetVer, typeof sessionStorage !== 'undefined' ? sessionStorage : null);
+    setUpdateStatus('updating');
+
+    const activateWorker = (sw: ServiceWorker) => {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.addEventListener('controllerchange', triggerReloadOnce, {
+          once: true,
+        });
+      }
+      sw.postMessage({ type: 'SKIP_WAITING' });
+      waitingSwRef.current = null;
+      setWaitingSw(null);
+      window.setTimeout(triggerReloadOnce, 2500);
+    };
+
+    const readyWaiting = waitingSwRef.current ?? swRegRef.current?.waiting ?? null;
+    if (readyWaiting) {
+      activateWorker(readyWaiting);
+      return;
+    }
+
+    const reg = swRegRef.current;
+    if (reg) {
+      void reg
+        .update()
+        .catch(() => undefined)
+        .then(() => {
+          if (reg.waiting) {
+            activateWorker(reg.waiting);
+          } else {
+            triggerReloadOnce();
+          }
+        });
+      return;
+    }
+
+    triggerReloadOnce();
+  }, [latestVersion, triggerReloadOnce]);
+
+  const applyWaitingSw = applyAppUpdate;
+
+  const checkForUpdates = useCallback(
+    async (options?: { manual?: boolean; allowAutoApply?: boolean }) => {
+      const manual = options?.manual ?? false;
+      const allowAutoApply = options?.allowAutoApply ?? false;
+
+      if (!navigator.onLine) {
+        setUpdateStatus('offline');
+        return;
+      }
+
+      const nowMs = Date.now();
+      if (!manual && nowMs - lastCheckMsRef.current < 30_000) {
+        return;
+      }
+      lastCheckMsRef.current = nowMs;
+      setUpdateStatus('checking');
+
+      try {
+        if (swRegRef.current) {
+          await swRegRef.current.update().catch(() => undefined);
+          if (swRegRef.current.waiting) {
+            waitingSwRef.current = swRegRef.current.waiting;
+            setWaitingSw(swRegRef.current.waiting);
+          }
+        }
+
+        const remote = await fetchLatestBuildInfo();
+        const checkedIso = new Date().toISOString();
+        setLastUpdateCheckAt(checkedIso);
+
+        const hasNewVersion =
+          Boolean(waitingSwRef.current) ||
+          Boolean(remote && remote.version && remote.version !== APP_BUILD_INFO.version);
+
+        if (remote?.version) {
+          setLatestVersion(remote.version);
+        }
+
+        if (hasNewVersion) {
+          const targetVersion = remote?.version ?? 'sw-update';
+          setUpdateStatus('available');
+          if (manual) {
+            setUpdateDismissed(false);
+          }
+
+          if (allowAutoApply && autoUpdateRef.current) {
+            const activeEl = document.activeElement as HTMLElement | null;
+            const activeTag = activeEl?.tagName?.toLowerCase() ?? '';
+            const hasActiveFormInput =
+              activeTag === 'input' ||
+              activeTag === 'textarea' ||
+              activeTag === 'select' ||
+              Boolean(activeEl?.isContentEditable);
+            const hasOpenDialog = Boolean(document.querySelector('[role="dialog"]'));
+            const safe = isSafeToAutoApplyUpdate({
+              isOnline: navigator.onLine,
+              pendingOutboxCount: pendingOutboxRef.current,
+              hasOpenDialog,
+              hasActiveFormInput,
+            });
+            const storage = typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+            if (safe && canTriggerAutoReload(targetVersion, storage)) {
+              markAutoReloadAttempt(targetVersion, storage);
+              if (waitingSwRef.current) {
+                if ('serviceWorker' in navigator) {
+                  navigator.serviceWorker.addEventListener('controllerchange', triggerReloadOnce, {
+                    once: true,
+                  });
+                }
+                waitingSwRef.current.postMessage({ type: 'SKIP_WAITING' });
+                waitingSwRef.current = null;
+                setWaitingSw(null);
+                window.setTimeout(triggerReloadOnce, 2500);
+              } else {
+                triggerReloadOnce();
+              }
+            }
+          }
+        } else {
+          setUpdateStatus('up-to-date');
+        }
+      } catch {
+        setUpdateStatus('error');
+      }
+    },
+    [triggerReloadOnce],
+  );
+
+  useEffect(() => {
+    void registerLifeHubServiceWorker((sw) => {
+      waitingSwRef.current = sw;
+      setWaitingSw(sw);
+      setUpdateStatus('available');
+      setUpdateDismissed(false);
+    }).then((reg) => {
+      swRegRef.current = reg;
+      void checkForUpdates({ allowAutoApply: true });
+    });
 
     const handleOnline = () => {
       setIsOnline(true);
       void refreshAll();
+      void checkForUpdates({ allowAutoApply: false });
     };
-    const handleOffline = () => setIsOnline(false);
+    const handleOffline = () => {
+      setIsOnline(false);
+      setUpdateStatus('offline');
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void checkForUpdates({ allowAutoApply: true });
+      }
+    };
+    const handlePageShow = (ev: PageTransitionEvent) => {
+      if (ev.persisted) {
+        void checkForUpdates({ allowAutoApply: true });
+      }
+    };
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pageshow', handlePageShow);
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -592,9 +821,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pageshow', handlePageShow);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [refreshAll]);
+  }, [checkForUpdates, refreshAll]);
 
   useEffect(() => {
     let active = true;
@@ -627,6 +858,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     };
   }, [hydrateFromOfflineCache, refreshAll]);
 
+  const updateAvailable =
+    Boolean(waitingSw) ||
+    Boolean(latestVersion && latestVersion !== APP_BUILD_INFO.version);
+
   const value = useMemo<AppStateContextValue>(
     () => ({
       user,
@@ -637,6 +872,14 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       lastSyncedAt,
       conflicts,
       waitingSw,
+      appVersion: APP_BUILD_INFO.version,
+      appBuiltAt: APP_BUILD_INFO.builtAt,
+      latestVersion,
+      updateStatus,
+      lastUpdateCheckAt,
+      updateAvailable,
+      updateDismissed,
+      autoUpdateWhenSafe,
       categories,
       apps,
       reminders,
@@ -662,6 +905,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       flushOutbox,
       resolveConflictKeepServer,
       applyWaitingSw,
+      applyAppUpdate,
+      checkForUpdates,
+      dismissUpdateBanner,
+      setAutoUpdateWhenSafe,
       setThemePreference,
       logout,
       setAuthenticatedUser: setUser,
@@ -675,6 +922,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       lastSyncedAt,
       conflicts,
       waitingSw,
+      latestVersion,
+      updateStatus,
+      lastUpdateCheckAt,
+      updateAvailable,
+      updateDismissed,
+      autoUpdateWhenSafe,
       categories,
       apps,
       reminders,
@@ -698,6 +951,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       flushOutbox,
       resolveConflictKeepServer,
       applyWaitingSw,
+      applyAppUpdate,
+      checkForUpdates,
+      dismissUpdateBanner,
+      setAutoUpdateWhenSafe,
       setThemePreference,
       logout,
     ],
