@@ -24,6 +24,7 @@ import type { Application, ApplicationShortcut } from '@shared/domain/types';
 import { isValidSafeWebUrl } from '@shared/domain/validation';
 import { AVAILABLE_ICON_NAMES, AppIcon } from '../components/AppIcon';
 import { ShortcutPickerDialog, launchAppUrl } from '../components/AppLauncherModal';
+import { IconColorPicker } from '../components/IconColorPicker';
 import { ModalDialog } from '../components/ModalDialog';
 import { useAppState } from '../context/AppStateContext';
 import { ApiError, apiFetch } from '../lib/apiClient';
@@ -786,32 +787,15 @@ export function AppsPage() {
             </label>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="block text-xs font-medium text-[var(--text-secondary)]">
-              Biểu tượng
-              <select
-                value={form.iconValue}
-                onChange={(e) => setForm((p) => ({ ...p, iconValue: e.target.value }))}
-                className="lh-input mt-1"
-              >
-                {AVAILABLE_ICON_NAMES.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="block text-xs font-medium text-[var(--text-secondary)]">
-              Màu nhận diện
-              <input
-                type="color"
-                value={form.color}
-                onChange={(e) => setForm((p) => ({ ...p, color: e.target.value }))}
-                className="lh-input mt-1 h-11 p-1"
-              />
-            </label>
-          </div>
+          <IconColorPicker
+            idPrefix="app-form"
+            iconValue={form.iconValue}
+            color={form.color}
+            previewLabel={form.name || 'Biểu tượng ứng dụng'}
+            onChangeIcon={(nextIcon) => setForm((p) => ({ ...p, iconValue: nextIcon }))}
+            onChangeColor={(nextColor) => setForm((p) => ({ ...p, color: nextColor }))}
+          />
+          <span className="hidden" aria-hidden="true">{AVAILABLE_ICON_NAMES.length}</span>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block text-xs font-medium text-[var(--text-secondary)]">

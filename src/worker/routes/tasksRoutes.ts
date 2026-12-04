@@ -24,6 +24,7 @@ import {
   syncLinkedCalendarEventForTask,
   syncLinkedReminderForTask,
 } from '../application/taskIntegrationService';
+import { replaceEntityDocumentAssociations } from '../application/documentsService';
 import type { AuthenticatedContext, Env } from '../env';
 import {
   getOrCreateUserSettings,
@@ -65,10 +66,21 @@ export async function handleTasksRoutes(
     const nowIso = new Date().toISOString();
 
     await env.DB.prepare(
-      `INSERT INTO areas (id, user_id, name, description, color, sort_order, is_archived, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO areas (id, user_id, name, description, icon_value, color, sort_order, is_archived, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-      .bind(id, auth.userId, d.name, d.description, d.color, d.sortOrder, d.isArchived ? 1 : 0, nowIso, nowIso)
+      .bind(
+        id,
+        auth.userId,
+        d.name,
+        d.description,
+        d.iconValue,
+        d.color,
+        d.sortOrder,
+        d.isArchived ? 1 : 0,
+        nowIso,
+        nowIso,
+      )
       .run();
 
     const row = await env.DB.prepare('SELECT * FROM areas WHERE id = ? AND user_id = ?')
@@ -95,12 +107,13 @@ export async function handleTasksRoutes(
       const nowIso = new Date().toISOString();
       await env.DB.prepare(
         `UPDATE areas SET
-           name = ?, description = ?, color = ?, sort_order = ?, is_archived = ?, version = version + 1, updated_at = ?
+           name = ?, description = ?, icon_value = ?, color = ?, sort_order = ?, is_archived = ?, version = version + 1, updated_at = ?
          WHERE id = ? AND user_id = ?`,
       )
         .bind(
           u.name ?? cur.name,
           u.description ?? cur.description,
+          u.iconValue ?? cur.iconValue ?? 'Layers',
           u.color ?? cur.color,
           u.sortOrder ?? cur.sortOrder,
           (u.isArchived ?? cur.isArchived) ? 1 : 0,
@@ -151,8 +164,8 @@ export async function handleTasksRoutes(
 
     await env.DB.prepare(
       `INSERT INTO projects
-       (id, user_id, area_id, app_id, name, description, goal_summary, deadline_utc, status, color, sort_order, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, user_id, area_id, app_id, name, description, goal_summary, deadline_utc, status, icon_value, color, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         id,
@@ -164,6 +177,7 @@ export async function handleTasksRoutes(
         d.goalSummary,
         d.deadlineUtc ?? null,
         d.status,
+        d.iconValue,
         d.color,
         d.sortOrder,
         nowIso,
@@ -197,7 +211,7 @@ export async function handleTasksRoutes(
       await env.DB.prepare(
         `UPDATE projects SET
            area_id = ?, app_id = ?, name = ?, description = ?, goal_summary = ?,
-           deadline_utc = ?, status = ?, color = ?, sort_order = ?,
+           deadline_utc = ?, status = ?, icon_value = ?, color = ?, sort_order = ?,
            version = version + 1, updated_at = ?
          WHERE id = ? AND user_id = ?`,
       )
@@ -209,6 +223,7 @@ export async function handleTasksRoutes(
           u.goalSummary ?? cur.goalSummary,
           u.deadlineUtc !== undefined ? u.deadlineUtc : cur.deadlineUtc,
           u.status ?? cur.status,
+          u.iconValue ?? cur.iconValue ?? 'FolderKanban',
           u.color ?? cur.color,
           u.sortOrder ?? cur.sortOrder,
           nowIso,
@@ -431,6 +446,9 @@ export async function handleTasksRoutes(
     const afterReminder = await loadTaskWithSubtasks(env.DB, auth.userId, id);
     if (afterReminder && d.createCalendarEvent) {
       await syncLinkedCalendarEventForTask(env.DB, afterReminder, settings, true);
+    }
+    if (d.documentIds && d.documentIds.length > 0) {
+      await replaceEntityDocumentAssociations(env.DB, auth.userId, 'task', id, d.documentIds, nowIso);
     }
 
     const finalTask = await loadTaskWithSubtasks(env.DB, auth.userId, id);
@@ -770,6 +788,9 @@ export async function handleTasksRoutes(
         if (u.syncCalendarEvent || updated.calendarEventId) {
           await syncLinkedCalendarEventForTask(env.DB, updated, settings, Boolean(u.syncCalendarEvent));
         }
+      }
+      if (u.documentIds !== undefined) {
+        await replaceEntityDocumentAssociations(env.DB, auth.userId, 'task', taskId, u.documentIds, nowIso);
       }
 
       const finalTask = await loadTaskWithSubtasks(env.DB, auth.userId, taskId);

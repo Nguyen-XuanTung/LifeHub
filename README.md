@@ -16,6 +16,10 @@ LifeHub là trung tâm quản lý hệ sinh thái ứng dụng web cá nhân dà
 | --- | --- |
 | ![Màn hình Công việc chế độ tối](docs/screenshots/desktop-tasks-dark.png) | ![Bảng tìm kiếm và điều hướng nhanh](docs/screenshots/desktop-command-palette.png) |
 
+| Thư viện tài liệu (Sáng) | Thư viện tài liệu (Tối) |
+| --- | --- |
+| ![Màn hình Tài liệu chế độ sáng](docs/screenshots/desktop-documents-light.png) | ![Màn hình Tài liệu chế độ tối](docs/screenshots/desktop-documents-dark.png) |
+
 ## Hệ sinh thái cá nhân đã kết nối
 
 | Dự án | Repository | Branch | Triển khai | Trạng thái | URL Production |
@@ -36,7 +40,8 @@ LifeHub là trung tâm quản lý hệ sinh thái ứng dụng web cá nhân dà
 - Vòng đời cập nhật PWA chuẩn cho iOS và Desktop: gắn build ID thực tế từ git SHA vào cả bundle client, `sw.js` và `/version.json` (`Cache-Control: no-store`), `updateViaCache: 'none'`, tự kiểm tra khi mở lại ứng dụng (`visibilitychange`, `pageshow`, `online`) hoặc nhấn kiểm tra trong Cài đặt, chống reload loop, chỉ tự cập nhật khi an toàn và không xóa IndexedDB hay PushSubscription.
 - Bộ máy nhắc nhở và Web Push: hỗ trợ 10 kiểu lặp (một lần, hằng ngày, theo thứ, hằng tuần, chu kỳ N ngày, ngày trong tháng xử lý cuối tháng và năm nhuận, trước hạn chót, sau thời gian chưa mở app, mục tiêu chưa xong, nhắc nhở cá nhân), giờ yên tĩnh (quiet hours), múi giờ `Asia/Ho_Chi_Minh`, mã hóa RFC 8291 (`aes128gcm`) và ký VAPID RFC 8292 thuần Web Crypto.
 - Lịch và mục tiêu: xem theo lịch trình (agenda), tuần, tháng, hạn chót; tạo/sửa/xóa sự kiện và mục tiêu; hiển thị công việc đến hạn tránh đếm trùng với sự kiện liên kết; nhập và xuất tệp `.ics`.
-- Đồng bộ ngoại tuyến và bảo mật: Web App Manifest, Service Worker, Dexie IndexedDB v2 (lưu ngoại tuyến ứng dụng, công việc, dự án, lĩnh vực và hàng đợi mutation có phát hiện xung đột phiên bản), sao lưu/khôi phục JSON, đăng nhập bằng mã truy cập cá nhân 192-bit (lưu hash SHA-256 salted trong Worker Secret, tự động thu hồi phiên cũ khi đổi mã), mã ghép nối thiết bị 120 giây, CSRF token, rate limit, khóa brute-force và header bảo mật qua `public/_headers`. Google OAuth được giữ làm tùy chọn bổ sung.
+- Thư viện tài liệu cá nhân (`/documents`, hiển thị **Tài liệu**): quản lý metadata và đường dẫn Google Drive (Folder, Docs, Sheets, Slides, Forms), PDF, Notion, GitHub, OneDrive, Dropbox, Figma, liên kết web; phân cấp bộ sưu tập cha/con kèm đường dẫn breadcrumb, 6 góc nhìn thông minh (Tất cả, Bộ sưu tập, Yêu thích, Gần đây, Đã lưu trữ, Thùng rác), nhận diện trùng URL đã chuẩn hóa, chế độ Lưới/Danh sách/Thu gọn, tìm kiếm phím `/`, kéo thả/nút di chuyển sắp xếp thứ tự, ghim tài liệu và bộ sưu tập lên màn hình Hôm nay, mở 1 chạm kèm ghi nhận lượt mở, mở nhanh thư mục Google Drive để tải tệp lên, chọn biểu tượng và màu sắc tùy chỉnh (`IconColorPicker`), liên kết hai chiều với Công việc, Lịch, Nhắc nhở Web Push, Đồng hồ tập trung, Ghi nhận nhanh (`N`), Bảng lệnh (`Ctrl+K`), xuất/nhập JSON tài liệu và hỗ trợ Android Web Share Target.
+- Đồng bộ ngoại tuyến và bảo mật: Web App Manifest, Service Worker, Dexie IndexedDB v3 (lưu ngoại tuyến ứng dụng, tài liệu, bộ sưu tập, liên kết thực thể, công việc, dự án, lĩnh vực và hàng đợi mutation hỗ trợ đồng bộ gia tăng `?since=` + `sync_tombstones`), sao lưu/khôi phục JSON, đăng nhập bằng mã truy cập cá nhân 192-bit (lưu hash SHA-256 salted trong Worker Secret, tự động thu hồi phiên cũ khi đổi mã), mã ghép nối thiết bị 120 giây, CSRF token, rate limit, khóa brute-force và header bảo mật qua `public/_headers`. Google OAuth được giữ làm tùy chọn bổ sung.
 
 ## Kiến trúc và công nghệ
 

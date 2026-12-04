@@ -1,10 +1,17 @@
 import { z } from 'zod';
-import type { SyncConflict, SyncMutation } from '../../shared/domain/types';
 import {
+  DOCUMENT_TYPE_META,
+  detectDocumentTypeFromUrl,
+  normalizeDocumentUrl,
+} from '../../shared/domain/documents';
+import type { DocumentType, SyncConflict, SyncMutation } from '../../shared/domain/types';
+import {
+  DocumentTypeSchema,
   IntegrationManifestV1Schema,
   LearningEventIngestSchema,
   SettingsUpdateSchema,
   isHttpsOnlyPublicUrl,
+  isValidDocumentUrl,
 } from '../../shared/domain/validation';
 import type { AuthenticatedContext, Env } from '../env';
 import {
@@ -13,6 +20,9 @@ import {
   mapAreaRow,
   mapCalendarEventRow,
   mapCategoryRow,
+  mapDocumentAssociationRow,
+  mapDocumentCollectionRow,
+  mapDocumentRow,
   mapFocusSessionRow,
   mapGoalRow,
   mapIntegrationRow,
@@ -20,11 +30,19 @@ import {
   mapReminderRow,
   mapShortcutRow,
   mapSubtaskRow,
+  mapSyncTombstoneRow,
 } from '../infrastructure/db';
 import {
   markCatalogAppDismissed,
   reconcileStarterCatalogForUser,
 } from '../application/catalogReconciliationService';
+import {
+  cleanTagsList,
+  executeDocumentsImport,
+  recordSyncTombstone,
+  syncDocumentTags,
+  validateCollectionParent,
+} from '../application/documentsService';
 import {
   completeTaskWithIntegration,
   deleteTaskWithLinkedEntities,
@@ -168,7 +186,23 @@ export async function handleSyncAndSettingsRoutes(
 
   // Backup Export
   if (url.pathname === '/api/backup/export' && request.method === 'GET') {
-    const [settings, categories, apps, shortcuts, reminders, events, goals, focus, areas, projects, tasks, subtasks] = await Promise.all([
+    const [
+      settings,
+      categories,
+      apps,
+      shortcuts,
+      reminders,
+      events,
+      goals,
+      focus,
+      areas,
+      projects,
+      tasks,
+      subtasks,
+      docCollections,
+      documents,
+      docAssociations,
+    ] = await Promise.all([
       getOrCreateUserSettings(env.DB, auth.userId, env.DEFAULT_TIMEZONE),
       env.DB.prepare('SELECT * FROM categories WHERE user_id = ?').bind(auth.userId).all<Record<string, unknown>>(),
       env.DB.prepare('SELECT * FROM applications WHERE user_id = ?').bind(auth.userId).all<Record<string, unknown>>(),
@@ -181,6 +215,18 @@ export async function handleSyncAndSettingsRoutes(
       env.DB.prepare('SELECT * FROM projects WHERE user_id = ? ORDER BY sort_order ASC').bind(auth.userId).all<Record<string, unknown>>(),
       env.DB.prepare('SELECT * FROM tasks WHERE user_id = ? ORDER BY sort_order ASC').bind(auth.userId).all<Record<string, unknown>>(),
       env.DB.prepare('SELECT * FROM task_subtasks WHERE user_id = ? ORDER BY sort_order ASC').bind(auth.userId).all<Record<string, unknown>>(),
+      env.DB
+        .prepare('SELECT * FROM document_collections WHERE user_id = ? AND deleted_at IS NULL ORDER BY sort_order ASC')
+        .bind(auth.userId)
+        .all<Record<string, unknown>>(),
+      env.DB
+        .prepare('SELECT * FROM documents WHERE user_id = ? AND deleted_at IS NULL ORDER BY sort_order ASC')
+        .bind(auth.userId)
+        .all<Record<string, unknown>>(),
+      env.DB
+        .prepare('SELECT * FROM document_associations WHERE user_id = ? ORDER BY created_at ASC')
+        .bind(auth.userId)
+        .all<Record<string, unknown>>(),
     ]);
 
     return jsonResponse({
@@ -199,6 +245,9 @@ export async function handleSyncAndSettingsRoutes(
         projects: projects.results.map(mapProjectRow),
         tasks: await hydrateTasksWithSubtasks(env.DB, auth.userId, tasks.results),
         subtasks: subtasks.results.map(mapSubtaskRow),
+        documentCollections: docCollections.results.map(mapDocumentCollectionRow),
+        documents: documents.results.map(mapDocumentRow),
+        documentAssociations: docAssociations.results.map(mapDocumentAssociationRow),
       },
     });
   }
@@ -209,6 +258,7 @@ export async function handleSyncAndSettingsRoutes(
     const parsed = z
       .object({
         schemaVersion: z.literal('lifehub-backup/v1'),
+        duplicateStrategy: z.enum(['skip', 'update']).optional(),
         data: z.object({
           categories: z.array(z.record(z.string(), z.unknown())).max(100).default([]),
           applications: z.array(z.record(z.string(), z.unknown())).max(300).default([]),
@@ -220,6 +270,9 @@ export async function handleSyncAndSettingsRoutes(
           projects: z.array(z.record(z.string(), z.unknown())).max(300).default([]),
           tasks: z.array(z.record(z.string(), z.unknown())).max(2000).default([]),
           subtasks: z.array(z.record(z.string(), z.unknown())).max(5000).default([]),
+          documentCollections: z.array(z.record(z.string(), z.unknown())).max(200).default([]),
+          documents: z.array(z.record(z.string(), z.unknown())).max(1000).default([]),
+          documentAssociations: z.array(z.record(z.string(), z.unknown())).max(3000).default([]),
         }),
       })
       .safeParse(body);
@@ -478,13 +531,122 @@ export async function handleSyncAndSettingsRoutes(
       }
     }
 
-    return jsonResponse({ ok: true, restoredStatements: stmts.length });
+    let docSummary = { createdCollections: 0, createdDocuments: 0, updatedDocuments: 0, skippedDocuments: 0 };
+    if (d.documentCollections.length > 0 || d.documents.length > 0) {
+      const sanitizedCollections = d.documentCollections
+        .filter((c) => typeof c['name'] === 'string' && c['name'].trim().length > 0)
+        .map((c) => ({
+          id: typeof c['id'] === 'string' ? c['id'] : undefined,
+          parentId: typeof c['parentId'] === 'string' ? c['parentId'] : null,
+          name: String(c['name']).slice(0, 80),
+          description: typeof c['description'] === 'string' ? c['description'].slice(0, 300) : '',
+          iconValue: typeof c['iconValue'] === 'string' ? c['iconValue'].slice(0, 64) : 'Folder',
+          color:
+            typeof c['color'] === 'string' && /^#[0-9A-Fa-f]{6}$/.test(c['color'])
+              ? c['color']
+              : '#315C49',
+          sortOrder: typeof c['sortOrder'] === 'number' ? c['sortOrder'] : 0,
+          isPinned: Boolean(c['isPinned']),
+        }));
+      const sanitizedDocs = d.documents
+        .filter(
+          (doc) =>
+            typeof doc['title'] === 'string' &&
+            doc['title'].trim().length > 0 &&
+            typeof doc['url'] === 'string' &&
+            isValidDocumentUrl(doc['url']),
+        )
+        .map((doc) => ({
+          id: typeof doc['id'] === 'string' ? doc['id'] : undefined,
+          collectionId: typeof doc['collectionId'] === 'string' ? doc['collectionId'] : null,
+          title: String(doc['title']).slice(0, 140),
+          url: String(doc['url']),
+          docType: DocumentTypeSchema.safeParse(doc['docType']).success
+            ? (doc['docType'] as DocumentType)
+            : undefined,
+          description: typeof doc['description'] === 'string' ? doc['description'].slice(0, 400) : '',
+          notes: typeof doc['notes'] === 'string' ? doc['notes'].slice(0, 2000) : '',
+          iconValue: typeof doc['iconValue'] === 'string' ? doc['iconValue'].slice(0, 64) : undefined,
+          color:
+            typeof doc['color'] === 'string' && /^#[0-9A-Fa-f]{6}$/.test(doc['color'])
+              ? doc['color']
+              : undefined,
+          tags: Array.isArray(doc['tags'])
+            ? doc['tags'].filter((t): t is string => typeof t === 'string')
+            : [],
+          sortOrder: typeof doc['sortOrder'] === 'number' ? doc['sortOrder'] : 0,
+          isFavorite: Boolean(doc['isFavorite']),
+          isPinned: Boolean(doc['isPinned']),
+          isArchived: Boolean(doc['isArchived']),
+        }));
+
+      docSummary = await executeDocumentsImport(
+        env.DB,
+        auth.userId,
+        { collections: sanitizedCollections, documents: sanitizedDocs },
+        parsed.data.duplicateStrategy ?? 'skip',
+      );
+    }
+
+    if (d.documentAssociations.length > 0) {
+      const assocStmts: D1PreparedStatement[] = [];
+      for (const assoc of d.documentAssociations) {
+        if (
+          typeof assoc['documentId'] !== 'string' ||
+          typeof assoc['entityType'] !== 'string' ||
+          typeof assoc['entityId'] !== 'string'
+        ) {
+          continue;
+        }
+        assocStmts.push(
+          env.DB.prepare(
+            `INSERT OR IGNORE INTO document_associations (id, user_id, document_id, entity_type, entity_id, created_at)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+          ).bind(
+            typeof assoc['id'] === 'string' ? assoc['id'] : crypto.randomUUID(),
+            auth.userId,
+            assoc['documentId'],
+            assoc['entityType'],
+            assoc['entityId'],
+            nowIso,
+          ),
+        );
+      }
+      for (let i = 0; i < assocStmts.length; i += 50) {
+        await env.DB.batch(assocStmts.slice(i, i + 50));
+      }
+    }
+
+    return jsonResponse({
+      ok: true,
+      restoredStatements:
+        stmts.length + docSummary.createdCollections + docSummary.createdDocuments + docSummary.updatedDocuments,
+      documentsSummary: docSummary,
+    });
   }
 
-  // Cloud Sync Pull (single snapshot, reconciles starter catalog idempotently)
+  // Cloud Sync Pull (supports full snapshot or incremental ?since=ISO with tombstones)
   if (url.pathname === '/api/sync/pull' && request.method === 'GET') {
     await reconcileStarterCatalogForUser(env.DB, auth.userId);
-    const [settings, categories, apps, shortcuts, reminders, events, goals, areas, projects, tasks] = await Promise.all([
+    const since = url.searchParams.get('since');
+    const isIncremental = Boolean(since && !Number.isNaN(Date.parse(since)));
+
+    const [
+      settings,
+      categories,
+      apps,
+      shortcuts,
+      reminders,
+      events,
+      goals,
+      areas,
+      projects,
+      tasks,
+      docCollections,
+      documents,
+      docAssociations,
+      tombstones,
+    ] = await Promise.all([
       getOrCreateUserSettings(env.DB, auth.userId, env.DEFAULT_TIMEZONE),
       env.DB.prepare('SELECT * FROM categories WHERE user_id = ?').bind(auth.userId).all<Record<string, unknown>>(),
       env.DB.prepare('SELECT * FROM applications WHERE user_id = ? ORDER BY sort_order ASC').bind(auth.userId).all<Record<string, unknown>>(),
@@ -495,10 +657,39 @@ export async function handleSyncAndSettingsRoutes(
       env.DB.prepare('SELECT * FROM areas WHERE user_id = ? ORDER BY sort_order ASC').bind(auth.userId).all<Record<string, unknown>>(),
       env.DB.prepare('SELECT * FROM projects WHERE user_id = ? ORDER BY sort_order ASC').bind(auth.userId).all<Record<string, unknown>>(),
       env.DB.prepare('SELECT * FROM tasks WHERE user_id = ? ORDER BY sort_order ASC, due_date ASC').bind(auth.userId).all<Record<string, unknown>>(),
+      isIncremental
+        ? env.DB.prepare(
+            'SELECT * FROM document_collections WHERE user_id = ? AND updated_at > ? ORDER BY sort_order ASC',
+          )
+            .bind(auth.userId, since!)
+            .all<Record<string, unknown>>()
+        : env.DB.prepare(
+            'SELECT * FROM document_collections WHERE user_id = ? AND deleted_at IS NULL ORDER BY sort_order ASC',
+          )
+            .bind(auth.userId)
+            .all<Record<string, unknown>>(),
+      isIncremental
+        ? env.DB.prepare('SELECT * FROM documents WHERE user_id = ? AND updated_at > ? ORDER BY sort_order ASC')
+            .bind(auth.userId, since!)
+            .all<Record<string, unknown>>()
+        : env.DB.prepare('SELECT * FROM documents WHERE user_id = ? ORDER BY sort_order ASC')
+            .bind(auth.userId)
+            .all<Record<string, unknown>>(),
+      env.DB.prepare('SELECT * FROM document_associations WHERE user_id = ? ORDER BY created_at DESC')
+        .bind(auth.userId)
+        .all<Record<string, unknown>>(),
+      isIncremental
+        ? env.DB.prepare('SELECT * FROM sync_tombstones WHERE user_id = ? AND deleted_at > ? ORDER BY deleted_at ASC')
+            .bind(auth.userId, since!)
+            .all<Record<string, unknown>>()
+        : env.DB.prepare('SELECT * FROM sync_tombstones WHERE user_id = ? ORDER BY deleted_at DESC LIMIT 200')
+            .bind(auth.userId)
+            .all<Record<string, unknown>>(),
     ]);
 
     return jsonResponse({
       serverTimestamp: new Date().toISOString(),
+      incremental: isIncremental,
       settings,
       categories: categories.results.map(mapCategoryRow),
       applications: apps.results.map((r) => mapApplicationRow(r)),
@@ -509,6 +700,10 @@ export async function handleSyncAndSettingsRoutes(
       areas: areas.results.map(mapAreaRow),
       projects: projects.results.map(mapProjectRow),
       tasks: await hydrateTasksWithSubtasks(env.DB, auth.userId, tasks.results),
+      documentCollections: docCollections.results.map(mapDocumentCollectionRow),
+      documents: documents.results.map(mapDocumentRow),
+      documentAssociations: docAssociations.results.map(mapDocumentAssociationRow),
+      tombstones: tombstones.results.map(mapSyncTombstoneRow),
     });
   }
 
@@ -520,7 +715,20 @@ export async function handleSyncAndSettingsRoutes(
         mutations: z.array(
           z.object({
             mutationId: z.string().min(1).max(96),
-            entityType: z.enum(['application', 'shortcut', 'reminder', 'event', 'goal', 'settings', 'area', 'project', 'task']),
+            entityType: z.enum([
+              'application',
+              'shortcut',
+              'reminder',
+              'event',
+              'goal',
+              'settings',
+              'area',
+              'project',
+              'task',
+              'document',
+              'document_collection',
+              'document_association',
+            ]),
             operation: z.enum(['upsert', 'delete']),
             entityId: z.string().min(1).max(64),
             baseVersion: z.number().int().nullable(),
@@ -731,6 +939,261 @@ export async function handleSyncAndSettingsRoutes(
               typeof m.payload['description'] === 'string' ? m.payload['description'].slice(0, 240) : '',
               typeof m.payload['color'] === 'string' ? m.payload['color'] : '#0D6E6E',
               nowIso,
+              nowIso,
+            )
+            .run();
+        }
+      } else if (m.entityType === 'document_collection') {
+        const existingCol = await env.DB.prepare(
+          'SELECT * FROM document_collections WHERE id = ? AND user_id = ?',
+        )
+          .bind(m.entityId, auth.userId)
+          .first<Record<string, unknown>>();
+        if (existingCol && m.baseVersion !== null && Number(existingCol['version']) !== m.baseVersion) {
+          conflicts.push({
+            mutationId: m.mutationId,
+            entityType: m.entityType,
+            entityId: m.entityId,
+            clientVersion: m.baseVersion,
+            serverVersion: Number(existingCol['version']),
+            serverRecord: mapDocumentCollectionRow(existingCol),
+            reason: 'Bộ sưu tập đã được cập nhật mới hơn từ thiết bị khác.',
+          });
+          continue;
+        }
+        if (m.operation === 'delete') {
+          await env.DB.prepare(
+            'UPDATE document_collections SET deleted_at = ?, is_pinned = 0, version = version + 1, updated_at = ? WHERE id = ? AND user_id = ?',
+          )
+            .bind(nowIso, nowIso, m.entityId, auth.userId)
+            .run();
+          await recordSyncTombstone(env.DB, auth.userId, 'document_collection', m.entityId, nowIso);
+        } else {
+          const p = m.payload;
+          if (existingCol) {
+            const curCol = mapDocumentCollectionRow(existingCol);
+            const nextParent =
+              p['parentId'] !== undefined
+                ? typeof p['parentId'] === 'string'
+                  ? p['parentId']
+                  : null
+                : curCol.parentId;
+            const cycleCheck = await validateCollectionParent(
+              env.DB,
+              auth.userId,
+              m.entityId,
+              nextParent,
+            );
+            await env.DB.prepare(
+              `UPDATE document_collections SET
+                 parent_id = ?, name = ?, description = ?, icon_value = ?, color = ?,
+                 sort_order = ?, is_pinned = ?, version = version + 1, updated_at = ?
+               WHERE id = ? AND user_id = ?`,
+            )
+              .bind(
+                cycleCheck.valid ? nextParent : curCol.parentId,
+                typeof p['name'] === 'string' && p['name'].trim() ? p['name'].trim().slice(0, 80) : curCol.name,
+                typeof p['description'] === 'string' ? p['description'].slice(0, 300) : curCol.description,
+                typeof p['iconValue'] === 'string' ? p['iconValue'].slice(0, 64) : curCol.iconValue,
+                typeof p['color'] === 'string' && /^#[0-9A-Fa-f]{6}$/.test(p['color'])
+                  ? p['color']
+                  : curCol.color,
+                typeof p['sortOrder'] === 'number' ? p['sortOrder'] : curCol.sortOrder,
+                typeof p['isPinned'] === 'boolean' ? (p['isPinned'] ? 1 : 0) : curCol.isPinned ? 1 : 0,
+                nowIso,
+                m.entityId,
+                auth.userId,
+              )
+              .run();
+          } else if (typeof p['name'] === 'string' && p['name'].trim()) {
+            const candidateParent = typeof p['parentId'] === 'string' ? p['parentId'] : null;
+            const cycleCheck = await validateCollectionParent(
+              env.DB,
+              auth.userId,
+              m.entityId,
+              candidateParent,
+            );
+            await env.DB.prepare(
+              `INSERT INTO document_collections
+               (id, user_id, parent_id, name, description, icon_value, color, sort_order, is_pinned, version, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+            )
+              .bind(
+                m.entityId,
+                auth.userId,
+                cycleCheck.valid ? candidateParent : null,
+                p['name'].trim().slice(0, 80),
+                typeof p['description'] === 'string' ? p['description'].slice(0, 300) : '',
+                typeof p['iconValue'] === 'string' ? p['iconValue'].slice(0, 64) : 'Folder',
+                typeof p['color'] === 'string' && /^#[0-9A-Fa-f]{6}$/.test(p['color'])
+                  ? p['color']
+                  : '#315C49',
+                typeof p['sortOrder'] === 'number' ? p['sortOrder'] : 0,
+                p['isPinned'] ? 1 : 0,
+                nowIso,
+                nowIso,
+              )
+              .run();
+          }
+        }
+      } else if (m.entityType === 'document') {
+        const existingDoc = await env.DB.prepare('SELECT * FROM documents WHERE id = ? AND user_id = ?')
+          .bind(m.entityId, auth.userId)
+          .first<Record<string, unknown>>();
+        if (existingDoc && m.baseVersion !== null && Number(existingDoc['version']) !== m.baseVersion) {
+          conflicts.push({
+            mutationId: m.mutationId,
+            entityType: m.entityType,
+            entityId: m.entityId,
+            clientVersion: m.baseVersion,
+            serverVersion: Number(existingDoc['version']),
+            serverRecord: mapDocumentRow(existingDoc),
+            reason: 'Tài liệu này đã được chỉnh sửa từ thiết bị khác.',
+          });
+          continue;
+        }
+        if (m.operation === 'delete') {
+          const permanent = Boolean(m.payload['permanent']);
+          if (permanent) {
+            await env.DB.prepare('DELETE FROM documents WHERE id = ? AND user_id = ?')
+              .bind(m.entityId, auth.userId)
+              .run();
+            await recordSyncTombstone(env.DB, auth.userId, 'document', m.entityId, nowIso);
+          } else {
+            await env.DB.prepare(
+              'UPDATE documents SET deleted_at = ?, is_pinned = 0, version = version + 1, updated_at = ? WHERE id = ? AND user_id = ?',
+            )
+              .bind(nowIso, nowIso, m.entityId, auth.userId)
+              .run();
+          }
+        } else {
+          const p = m.payload;
+          if (existingDoc) {
+            const curDoc = mapDocumentRow(existingDoc);
+            if (typeof p['url'] === 'string' && !isValidDocumentUrl(p['url'])) {
+              continue;
+            }
+            const nextUrl = typeof p['url'] === 'string' ? p['url'] : curDoc.url;
+            const nextNorm = nextUrl !== curDoc.url ? normalizeDocumentUrl(nextUrl) : curDoc.normalizedUrl;
+            const nextType = DocumentTypeSchema.safeParse(p['docType']).success
+              ? (p['docType'] as DocumentType)
+              : nextUrl !== curDoc.url
+                ? detectDocumentTypeFromUrl(nextUrl)
+                : curDoc.docType;
+            const nextTags = Array.isArray(p['tags'])
+              ? cleanTagsList(p['tags'].filter((t): t is string => typeof t === 'string'))
+              : curDoc.tags;
+
+            await env.DB.prepare(
+              `UPDATE documents SET
+                 collection_id = ?, title = ?, url = ?, normalized_url = ?, doc_type = ?,
+                 description = ?, notes = ?, icon_value = ?, color = ?, tags_json = ?,
+                 sort_order = ?, is_favorite = ?, is_pinned = ?, is_archived = ?, deleted_at = ?,
+                 version = version + 1, updated_at = ?
+               WHERE id = ? AND user_id = ?`,
+            )
+              .bind(
+                p['collectionId'] !== undefined
+                  ? typeof p['collectionId'] === 'string'
+                    ? p['collectionId']
+                    : null
+                  : curDoc.collectionId,
+                typeof p['title'] === 'string' && p['title'].trim()
+                  ? p['title'].trim().slice(0, 140)
+                  : curDoc.title,
+                nextUrl,
+                nextNorm,
+                nextType,
+                typeof p['description'] === 'string' ? p['description'].slice(0, 400) : curDoc.description,
+                typeof p['notes'] === 'string' ? p['notes'].slice(0, 2000) : curDoc.notes,
+                typeof p['iconValue'] === 'string' ? p['iconValue'].slice(0, 64) : curDoc.iconValue,
+                typeof p['color'] === 'string' && /^#[0-9A-Fa-f]{6}$/.test(p['color'])
+                  ? p['color']
+                  : curDoc.color,
+                JSON.stringify(nextTags),
+                typeof p['sortOrder'] === 'number' ? p['sortOrder'] : curDoc.sortOrder,
+                typeof p['isFavorite'] === 'boolean' ? (p['isFavorite'] ? 1 : 0) : curDoc.isFavorite ? 1 : 0,
+                typeof p['isPinned'] === 'boolean' ? (p['isPinned'] ? 1 : 0) : curDoc.isPinned ? 1 : 0,
+                typeof p['isArchived'] === 'boolean' ? (p['isArchived'] ? 1 : 0) : curDoc.isArchived ? 1 : 0,
+                p['deletedAt'] !== undefined
+                  ? typeof p['deletedAt'] === 'string'
+                    ? p['deletedAt']
+                    : null
+                  : curDoc.deletedAt,
+                nowIso,
+                m.entityId,
+                auth.userId,
+              )
+              .run();
+            if (Array.isArray(p['tags'])) {
+              await syncDocumentTags(env.DB, auth.userId, m.entityId, nextTags, nowIso);
+            }
+          } else if (
+            typeof p['title'] === 'string' &&
+            p['title'].trim() &&
+            typeof p['url'] === 'string' &&
+            isValidDocumentUrl(p['url'])
+          ) {
+            const urlStr = p['url'].trim();
+            const docType = DocumentTypeSchema.safeParse(p['docType']).success
+              ? (p['docType'] as DocumentType)
+              : detectDocumentTypeFromUrl(urlStr);
+            const meta = DOCUMENT_TYPE_META[docType];
+            const cleanedTags = Array.isArray(p['tags'])
+              ? cleanTagsList(p['tags'].filter((t): t is string => typeof t === 'string'))
+              : [];
+            await env.DB.prepare(
+              `INSERT INTO documents
+               (id, user_id, collection_id, title, url, normalized_url, doc_type, description, notes, icon_value, color, tags_json, sort_order, is_favorite, is_pinned, is_archived, open_count, version, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?)`,
+            )
+              .bind(
+                m.entityId,
+                auth.userId,
+                typeof p['collectionId'] === 'string' ? p['collectionId'] : null,
+                p['title'].trim().slice(0, 140),
+                urlStr,
+                normalizeDocumentUrl(urlStr),
+                docType,
+                typeof p['description'] === 'string' ? p['description'].slice(0, 400) : '',
+                typeof p['notes'] === 'string' ? p['notes'].slice(0, 2000) : '',
+                typeof p['iconValue'] === 'string' ? p['iconValue'].slice(0, 64) : meta.defaultIcon,
+                typeof p['color'] === 'string' && /^#[0-9A-Fa-f]{6}$/.test(p['color'])
+                  ? p['color']
+                  : meta.defaultColor,
+                JSON.stringify(cleanedTags),
+                typeof p['sortOrder'] === 'number' ? p['sortOrder'] : 0,
+                p['isFavorite'] ? 1 : 0,
+                p['isPinned'] ? 1 : 0,
+                p['isArchived'] ? 1 : 0,
+                nowIso,
+                nowIso,
+              )
+              .run();
+            await syncDocumentTags(env.DB, auth.userId, m.entityId, cleanedTags, nowIso);
+          }
+        }
+      } else if (m.entityType === 'document_association') {
+        if (m.operation === 'delete') {
+          await env.DB.prepare('DELETE FROM document_associations WHERE id = ? AND user_id = ?')
+            .bind(m.entityId, auth.userId)
+            .run();
+          await recordSyncTombstone(env.DB, auth.userId, 'document_association', m.entityId, nowIso);
+        } else if (
+          typeof m.payload['documentId'] === 'string' &&
+          typeof m.payload['entityType'] === 'string' &&
+          typeof m.payload['entityId'] === 'string'
+        ) {
+          await env.DB.prepare(
+            `INSERT OR IGNORE INTO document_associations (id, user_id, document_id, entity_type, entity_id, created_at)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+          )
+            .bind(
+              m.entityId,
+              auth.userId,
+              m.payload['documentId'],
+              m.payload['entityType'],
+              m.payload['entityId'],
               nowIso,
             )
             .run();

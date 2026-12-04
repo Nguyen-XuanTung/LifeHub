@@ -182,6 +182,7 @@ const ReminderBaseObject = {
   appId: z.string().max(64).nullable().optional(),
   shortcutId: z.string().max(64).nullable().optional(),
   goalId: z.string().max(64).nullable().optional(),
+  documentId: z.string().max(64).nullable().optional(),
   title: z.string().trim().min(1, 'Tiêu đề nhắc nhở không được để trống').max(120),
   body: z.string().trim().max(280),
   scheduleKind: z.enum([
@@ -245,9 +246,15 @@ export const CalendarEventInputSchema = z.object({
   allDay: CalendarEventBaseObject.allDay.default(false),
   timezone: CalendarEventBaseObject.timezone.default('Asia/Ho_Chi_Minh'),
   status: CalendarEventBaseObject.status.default('scheduled'),
+  documentIds: z.array(z.string().min(1).max(64)).max(30).optional(),
 });
 
-export const UpdateCalendarEventSchema = z.object(CalendarEventBaseObject).partial();
+export const UpdateCalendarEventSchema = z
+  .object({
+    ...CalendarEventBaseObject,
+    documentIds: z.array(z.string().min(1).max(64)).max(30),
+  })
+  .partial();
 
 export const GoalInputSchema = z.object({
   id: z.string().min(1).max(64).optional(),
@@ -272,6 +279,7 @@ export const SettingsUpdateSchema = z.object({
   todayWidgets: z
     .object({
       pinnedApps: z.boolean(),
+      pinnedDocuments: z.boolean().default(true),
       todayTasks: z.boolean().default(true),
       reminders: z.boolean(),
       upcomingEvents: z.boolean(),
@@ -297,6 +305,7 @@ const AreaBaseObject = {
   id: z.string().min(1).max(64).optional(),
   name: z.string().trim().min(1, 'Tên lĩnh vực không được để trống').max(64),
   description: z.string().trim().max(240),
+  iconValue: z.string().trim().min(1).max(64),
   color: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/),
   sortOrder: z.number().int().min(0).max(10000),
   isArchived: z.boolean(),
@@ -305,6 +314,7 @@ const AreaBaseObject = {
 export const CreateAreaSchema = z.object({
   ...AreaBaseObject,
   description: AreaBaseObject.description.default(''),
+  iconValue: AreaBaseObject.iconValue.default('Layers'),
   color: AreaBaseObject.color.default('#0D6E6E'),
   sortOrder: AreaBaseObject.sortOrder.default(100),
   isArchived: AreaBaseObject.isArchived.default(false),
@@ -321,6 +331,7 @@ const ProjectBaseObject = {
   goalSummary: z.string().trim().max(240),
   deadlineUtc: z.string().datetime().nullable().optional(),
   status: z.enum(['active', 'completed', 'archived']),
+  iconValue: z.string().trim().min(1).max(64),
   color: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/),
   sortOrder: z.number().int().min(0).max(10000),
 };
@@ -330,6 +341,7 @@ export const CreateProjectSchema = z.object({
   description: ProjectBaseObject.description.default(''),
   goalSummary: ProjectBaseObject.goalSummary.default(''),
   status: ProjectBaseObject.status.default('active'),
+  iconValue: ProjectBaseObject.iconValue.default('FolderKanban'),
   color: ProjectBaseObject.color.default('#0D6E6E'),
   sortOrder: ProjectBaseObject.sortOrder.default(100),
 });
@@ -378,6 +390,7 @@ export const CreateTaskSchema = z.object({
   createReminder: z.boolean().default(false),
   createCalendarEvent: z.boolean().default(false),
   subtasks: z.array(SubtaskInputSchema).max(30).optional(),
+  documentIds: z.array(z.string().min(1).max(64)).max(30).optional(),
 });
 
 export const UpdateTaskSchema = z
@@ -385,6 +398,7 @@ export const UpdateTaskSchema = z
     ...TaskBaseObject,
     syncReminder: z.boolean().optional(),
     syncCalendarEvent: z.boolean().optional(),
+    documentIds: z.array(z.string().min(1).max(64)).max(30).optional(),
   })
   .partial();
 
@@ -433,4 +447,204 @@ export const LearningEventIngestSchema = z.object({
   durationSeconds: z.number().int().min(0).max(86400).default(0),
   occurredAt: z.string().datetime(),
   summary: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+});
+
+function hasControlChars(str: string): boolean {
+  for (let i = 0; i < str.length; i += 1) {
+    const code = str.charCodeAt(i);
+    if (code < 32 || code === 127) return true;
+  }
+  return false;
+}
+
+export function isValidDocumentUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 2048) return false;
+  if (hasControlChars(trimmed)) return false;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+
+  const protocol = parsed.protocol.toLowerCase();
+  if (DANGEROUS_PROTOCOLS.has(protocol)) return false;
+  if (protocol !== 'https:' && protocol !== 'http:') return false;
+  if (!parsed.hostname) return false;
+  if (parsed.username || parsed.password) return false;
+  return true;
+}
+
+export const SafeDocumentUrlSchema = z
+  .string()
+  .trim()
+  .min(1, 'Đường dẫn tài liệu không được để trống')
+  .max(2048, 'Đường dẫn tối đa 2048 ký tự')
+  .refine((v) => isValidDocumentUrl(v), {
+    message: 'Đường dẫn phải dùng giao thức https hoặc http hợp lệ',
+  });
+
+export const DocumentTypeSchema = z.enum([
+  'gdrive_folder',
+  'gdrive_file',
+  'gdocs',
+  'gsheets',
+  'gslides',
+  'gforms',
+  'pdf',
+  'onedrive',
+  'dropbox',
+  'notion',
+  'github',
+  'link',
+]);
+
+const DocumentBaseObject = {
+  id: z.string().min(1).max(64).optional(),
+  collectionId: z.string().max(64).nullable().optional(),
+  title: z.string().trim().min(1, 'Tên tài liệu không được để trống').max(140),
+  url: SafeDocumentUrlSchema,
+  docType: DocumentTypeSchema,
+  description: z.string().trim().max(400),
+  notes: z.string().trim().max(2000),
+  iconValue: z.string().trim().min(1).max(64),
+  color: HexColorSchema,
+  tags: z.array(z.string().trim().min(1).max(32)).max(15),
+  sortOrder: z.number().int().min(0).max(100000),
+  isFavorite: z.boolean(),
+  isPinned: z.boolean(),
+  isArchived: z.boolean(),
+};
+
+export const CreateDocumentSchema = z.object({
+  ...DocumentBaseObject,
+  collectionId: DocumentBaseObject.collectionId.default(null),
+  docType: DocumentTypeSchema.optional(),
+  description: DocumentBaseObject.description.default(''),
+  notes: DocumentBaseObject.notes.default(''),
+  iconValue: DocumentBaseObject.iconValue.optional(),
+  color: HexColorSchema.optional(),
+  tags: DocumentBaseObject.tags.default([]),
+  sortOrder: DocumentBaseObject.sortOrder.optional(),
+  isFavorite: DocumentBaseObject.isFavorite.default(false),
+  isPinned: DocumentBaseObject.isPinned.default(false),
+  isArchived: DocumentBaseObject.isArchived.default(false),
+});
+
+export const UpdateDocumentSchema = z.object(DocumentBaseObject).partial();
+
+export const ReorderDocumentsSchema = z.object({
+  orderedIds: z.array(z.string().min(1).max(64)).min(1).max(500),
+});
+
+export const BulkDocumentActionSchema = z.object({
+  documentIds: z.array(z.string().min(1).max(64)).min(1).max(100),
+  action: z.enum([
+    'move',
+    'archive',
+    'unarchive',
+    'favorite',
+    'unfavorite',
+    'pin',
+    'unpin',
+    'trash',
+    'restore',
+    'add_tag',
+    'permanent_delete',
+  ]),
+  collectionId: z.string().max(64).nullable().optional(),
+  tag: z.string().trim().min(1).max(32).optional(),
+  confirmPermanentDelete: z.boolean().optional(),
+});
+
+const CollectionBaseObject = {
+  id: z.string().min(1).max(64).optional(),
+  parentId: z.string().max(64).nullable().optional(),
+  name: z.string().trim().min(1, 'Tên bộ sưu tập không được để trống').max(80),
+  description: z.string().trim().max(300),
+  iconValue: z.string().trim().min(1).max(64),
+  color: HexColorSchema,
+  sortOrder: z.number().int().min(0).max(100000),
+  isPinned: z.boolean(),
+};
+
+export const CreateCollectionSchema = z.object({
+  ...CollectionBaseObject,
+  parentId: CollectionBaseObject.parentId.default(null),
+  description: CollectionBaseObject.description.default(''),
+  iconValue: CollectionBaseObject.iconValue.default('Folder'),
+  color: CollectionBaseObject.color.default('#315C49'),
+  sortOrder: CollectionBaseObject.sortOrder.optional(),
+  isPinned: CollectionBaseObject.isPinned.default(false),
+});
+
+export const UpdateCollectionSchema = z.object(CollectionBaseObject).partial();
+
+export const DeleteCollectionOptionsSchema = z.object({
+  mode: z.enum(['move_to_root', 'move_to_collection', 'trash_documents']).default('move_to_root'),
+  targetCollectionId: z.string().max(64).nullable().optional(),
+});
+
+export const ReorderCollectionsSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(64),
+        sortOrder: z.number().int().min(0).max(100000),
+        parentId: z.string().max(64).nullable().optional(),
+      }),
+    )
+    .min(1)
+    .max(200),
+});
+
+export const DocumentAssociationInputSchema = z.object({
+  documentId: z.string().min(1).max(64),
+  entityType: z.enum(['task', 'event', 'reminder', 'focus_session']),
+  entityId: z.string().min(1).max(64),
+});
+
+export const DocumentImportSchema = z.object({
+  schemaVersion: z.literal('lifehub-documents/v1'),
+  duplicateStrategy: z.enum(['skip', 'update']).optional(),
+  data: z.object({
+    collections: z
+      .array(
+        z.object({
+          id: z.string().min(1).max(64).optional(),
+          parentId: z.string().max(64).nullable().optional(),
+          name: z.string().trim().min(1).max(80),
+          description: z.string().trim().max(300).optional(),
+          iconValue: z.string().trim().min(1).max(64).optional(),
+          color: HexColorSchema.optional(),
+          sortOrder: z.number().int().min(0).max(100000).optional(),
+          isPinned: z.boolean().optional(),
+        }),
+      )
+      .max(200)
+      .default([]),
+    documents: z
+      .array(
+        z.object({
+          id: z.string().min(1).max(64).optional(),
+          collectionId: z.string().max(64).nullable().optional(),
+          title: z.string().trim().min(1).max(140),
+          url: SafeDocumentUrlSchema,
+          docType: DocumentTypeSchema.optional(),
+          description: z.string().trim().max(400).optional(),
+          notes: z.string().trim().max(2000).optional(),
+          iconValue: z.string().trim().min(1).max(64).optional(),
+          color: HexColorSchema.optional(),
+          tags: z.array(z.string().trim().min(1).max(32)).max(15).optional(),
+          sortOrder: z.number().int().min(0).max(100000).optional(),
+          isFavorite: z.boolean().optional(),
+          isPinned: z.boolean().optional(),
+          isArchived: z.boolean().optional(),
+        }),
+      )
+      .max(1000)
+      .default([]),
+  }),
 });

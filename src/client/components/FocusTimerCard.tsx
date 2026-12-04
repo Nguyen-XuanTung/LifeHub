@@ -20,7 +20,8 @@ const PRESETS: Array<{
 ];
 
 export function FocusTimerCard({ apps }: { apps: Application[] }) {
-  const { focusSessions, tasks, refreshAll } = useAppState();
+  const { focusSessions, tasks, documents, documentCollections, refreshAll, openDocument } =
+    useAppState();
   const activeSession = focusSessions.find(
     (s) => s.status === 'running' || s.status === 'paused',
   ) ?? null;
@@ -29,6 +30,8 @@ export function FocusTimerCard({ apps }: { apps: Application[] }) {
   const [customMinutes, setCustomMinutes] = useState(30);
   const [selectedAppId, setSelectedAppId] = useState<string>('');
   const [selectedTaskId, setSelectedTaskId] = useState<string>('');
+  const [selectedDocumentId, setSelectedDocumentId] = useState<string>('');
+  const [selectedCollectionId, setSelectedCollectionId] = useState<string>('');
   const [schedulePushEnd, setSchedulePushEnd] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
@@ -60,6 +63,8 @@ export function FocusTimerCard({ apps }: { apps: Application[] }) {
           plannedMinutes,
           appId: selectedAppId || null,
           taskId: selectedTaskId || null,
+          documentId: selectedDocumentId || null,
+          collectionId: selectedCollectionId || null,
         },
       });
 
@@ -79,6 +84,7 @@ export function FocusTimerCard({ apps }: { apps: Application[] }) {
             localTime: `${hh}:${mm}`,
             startDate: `${yyyy}-${mon}-${dd}`,
             appId: selectedAppId || null,
+            documentId: selectedDocumentId || null,
             priority: 'high',
             bypassQuietHours: false,
           },
@@ -118,6 +124,12 @@ export function FocusTimerCard({ apps }: { apps: Application[] }) {
   const linkedApp = activeSession?.appId
     ? apps.find((a) => a.id === activeSession.appId)
     : null;
+  const linkedDoc = activeSession?.documentId
+    ? documents.find((d) => d.id === activeSession.documentId && !d.deletedAt)
+    : null;
+  const linkedCol = activeSession?.collectionId
+    ? documentCollections.find((c) => c.id === activeSession.collectionId && !c.deletedAt)
+    : null;
 
   return (
     <section className="lh-card p-4 sm:p-5" aria-labelledby="focus-timer-heading">
@@ -143,10 +155,33 @@ export function FocusTimerCard({ apps }: { apps: Application[] }) {
           >
             {formatDurationClock(remainingSeconds)}
           </div>
-          {linkedApp ? (
-            <p className="mt-1 text-xs text-[var(--muted)]">
-              Gắn với ứng dụng: <span className="font-medium text-[var(--text)]">{linkedApp.name}</span>
-            </p>
+          {linkedApp || linkedDoc || linkedCol ? (
+            <div className="mt-1 space-y-1 text-xs text-[var(--muted)]">
+              {linkedApp ? (
+                <p>
+                  Gắn với ứng dụng: <span className="font-medium text-[var(--text)]">{linkedApp.name}</span>
+                </p>
+              ) : null}
+              {linkedDoc ? (
+                <p className="flex flex-wrap items-center gap-2">
+                  <span>
+                    Tài liệu: <span className="font-medium text-[var(--text)]">{linkedDoc.title}</span>
+                  </span>
+                  <button
+                    type="button"
+                    className="font-semibold text-[var(--primary)] underline"
+                    onClick={() => openDocument(linkedDoc)}
+                  >
+                    Mở tài liệu
+                  </button>
+                </p>
+              ) : null}
+              {linkedCol ? (
+                <p>
+                  Bộ sưu tập: <span className="font-medium text-[var(--text)]">{linkedCol.name}</span>
+                </p>
+              ) : null}
+            </div>
           ) : (
             <p className="mt-1 text-xs text-[var(--muted)]">
               Tính thời gian theo mốc giờ thực, tự khôi phục khi mở lại ứng dụng.
@@ -285,6 +320,42 @@ export function FocusTimerCard({ apps }: { apps: Application[] }) {
                   .map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.title}
+                    </option>
+                  ))}
+              </select>
+            </label>
+
+            <label className="block text-xs text-[var(--muted)]">
+              Tài liệu học tập
+              <select
+                value={selectedDocumentId}
+                onChange={(e) => setSelectedDocumentId(e.target.value)}
+                className="lh-input mt-1"
+              >
+                <option value="">Không gắn tài liệu</option>
+                {documents
+                  .filter((d) => !d.deletedAt && !d.isArchived)
+                  .map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.title}
+                    </option>
+                  ))}
+              </select>
+            </label>
+
+            <label className="block text-xs text-[var(--muted)]">
+              Bộ sưu tập tài liệu
+              <select
+                value={selectedCollectionId}
+                onChange={(e) => setSelectedCollectionId(e.target.value)}
+                className="lh-input mt-1"
+              >
+                <option value="">Không gắn bộ sưu tập</option>
+                {documentCollections
+                  .filter((c) => !c.deletedAt)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
                     </option>
                   ))}
               </select>

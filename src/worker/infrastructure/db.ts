@@ -5,6 +5,9 @@ import type {
   Area,
   CalendarEvent,
   Category,
+  DocumentAssociation,
+  DocumentCollection,
+  DocumentItem,
   FocusSession,
   Goal,
   IntegrationConfig,
@@ -12,6 +15,7 @@ import type {
   PushSubscriptionSummary,
   Reminder,
   ReminderOccurrence,
+  SyncTombstone,
   Task,
   TaskSubtask,
   TodayWidgetsConfig,
@@ -20,6 +24,7 @@ import type {
 
 export const DEFAULT_TODAY_WIDGETS: TodayWidgetsConfig = {
   pinnedApps: true,
+  pinnedDocuments: true,
   todayTasks: true,
   reminders: true,
   upcomingEvents: true,
@@ -108,6 +113,7 @@ export function mapReminderRow(row: Record<string, unknown>): Reminder {
     shortcutId: row['shortcut_id'] ? String(row['shortcut_id']) : null,
     goalId: row['goal_id'] ? String(row['goal_id']) : null,
     taskId: row['task_id'] ? String(row['task_id']) : null,
+    documentId: row['document_id'] ? String(row['document_id']) : null,
     title: String(row['title']),
     body: String(row['body'] ?? ''),
     scheduleKind: row['schedule_kind'] as Reminder['scheduleKind'],
@@ -197,6 +203,8 @@ export function mapFocusSessionRow(row: Record<string, unknown>): FocusSession {
     userId: String(row['user_id']),
     appId: row['app_id'] ? String(row['app_id']) : null,
     taskId: row['task_id'] ? String(row['task_id']) : null,
+    documentId: row['document_id'] ? String(row['document_id']) : null,
+    collectionId: row['collection_id'] ? String(row['collection_id']) : null,
     mode: row['mode'] as FocusSession['mode'],
     plannedMinutes: Number(row['planned_minutes']),
     actualSeconds: Number(row['actual_seconds'] ?? 0),
@@ -232,10 +240,13 @@ export function mapSettingsRow(row: Record<string, unknown>): UserSettings {
     quietHoursStart: String(row['quiet_hours_start'] ?? '22:30'),
     quietHoursEnd: String(row['quiet_hours_end'] ?? '06:30'),
     lockscreenPrivacy: Boolean(row['lockscreen_privacy']),
-    todayWidgets: safeJsonParse<TodayWidgetsConfig>(
-      row['today_widgets_json'] as string,
-      DEFAULT_TODAY_WIDGETS,
-    ),
+    todayWidgets: {
+      ...DEFAULT_TODAY_WIDGETS,
+      ...safeJsonParse<Partial<TodayWidgetsConfig>>(
+        row['today_widgets_json'] as string,
+        {},
+      ),
+    },
     autoOpenOnNotification: Boolean(row['auto_open_on_notification']),
     developerCenterEnabled: Boolean(row['developer_center_enabled']),
     updatedAt: String(row['updated_at']),
@@ -332,6 +343,7 @@ export function mapAreaRow(row: Record<string, unknown>): Area {
     userId: String(row['user_id']),
     name: String(row['name']),
     description: String(row['description'] ?? ''),
+    iconValue: row['icon_value'] ? String(row['icon_value']) : 'Layers',
     color: String(row['color'] ?? '#0D6E6E'),
     sortOrder: Number(row['sort_order'] ?? 100),
     isArchived: Boolean(row['is_archived']),
@@ -352,11 +364,78 @@ export function mapProjectRow(row: Record<string, unknown>): Project {
     goalSummary: String(row['goal_summary'] ?? ''),
     deadlineUtc: row['deadline_utc'] ? String(row['deadline_utc']) : null,
     status: (row['status'] as Project['status']) ?? 'active',
+    iconValue: row['icon_value'] ? String(row['icon_value']) : 'FolderKanban',
     color: String(row['color'] ?? '#0D6E6E'),
     sortOrder: Number(row['sort_order'] ?? 100),
     version: Number(row['version'] ?? 1),
     createdAt: String(row['created_at']),
     updatedAt: String(row['updated_at']),
+  };
+}
+
+export function mapDocumentCollectionRow(row: Record<string, unknown>): DocumentCollection {
+  return {
+    id: String(row['id']),
+    userId: String(row['user_id']),
+    parentId: row['parent_id'] ? String(row['parent_id']) : null,
+    name: String(row['name']),
+    description: String(row['description'] ?? ''),
+    iconValue: String(row['icon_value'] ?? 'Folder'),
+    color: String(row['color'] ?? '#315C49'),
+    sortOrder: Number(row['sort_order'] ?? 0),
+    isPinned: Boolean(row['is_pinned']),
+    deletedAt: row['deleted_at'] ? String(row['deleted_at']) : null,
+    version: Number(row['version'] ?? 1),
+    createdAt: String(row['created_at']),
+    updatedAt: String(row['updated_at']),
+  };
+}
+
+export function mapDocumentRow(row: Record<string, unknown>): DocumentItem {
+  return {
+    id: String(row['id']),
+    userId: String(row['user_id']),
+    collectionId: row['collection_id'] ? String(row['collection_id']) : null,
+    title: String(row['title']),
+    url: String(row['url']),
+    normalizedUrl: String(row['normalized_url']),
+    docType: (row['doc_type'] as DocumentItem['docType']) ?? 'link',
+    description: String(row['description'] ?? ''),
+    notes: String(row['notes'] ?? ''),
+    iconValue: String(row['icon_value'] ?? 'FileText'),
+    color: String(row['color'] ?? '#315C49'),
+    tags: safeJsonParse<string[]>(row['tags_json'] as string, []),
+    sortOrder: Number(row['sort_order'] ?? 0),
+    isFavorite: Boolean(row['is_favorite']),
+    isPinned: Boolean(row['is_pinned']),
+    isArchived: Boolean(row['is_archived']),
+    lastOpenedAt: row['last_opened_at'] ? String(row['last_opened_at']) : null,
+    openCount: Number(row['open_count'] ?? 0),
+    deletedAt: row['deleted_at'] ? String(row['deleted_at']) : null,
+    version: Number(row['version'] ?? 1),
+    createdAt: String(row['created_at']),
+    updatedAt: String(row['updated_at']),
+  };
+}
+
+export function mapDocumentAssociationRow(row: Record<string, unknown>): DocumentAssociation {
+  return {
+    id: String(row['id']),
+    userId: String(row['user_id']),
+    documentId: String(row['document_id']),
+    entityType: row['entity_type'] as DocumentAssociation['entityType'],
+    entityId: String(row['entity_id']),
+    createdAt: String(row['created_at']),
+  };
+}
+
+export function mapSyncTombstoneRow(row: Record<string, unknown>): SyncTombstone {
+  return {
+    id: String(row['id']),
+    userId: String(row['user_id']),
+    entityType: String(row['entity_type']),
+    entityId: String(row['entity_id']),
+    deletedAt: String(row['deleted_at']),
   };
 }
 

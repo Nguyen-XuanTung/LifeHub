@@ -6,6 +6,9 @@ import { LoginPage } from './pages/LoginPage';
 import { TodayPage } from './pages/TodayPage';
 
 const AppsPage = lazy(() => import('./pages/AppsPage').then((m) => ({ default: m.AppsPage })));
+const DocumentsPage = lazy(() =>
+  import('./pages/DocumentsPage').then((m) => ({ default: m.DocumentsPage })),
+);
 const TasksPage = lazy(() => import('./pages/TasksPage').then((m) => ({ default: m.TasksPage })));
 const CalendarPage = lazy(() =>
   import('./pages/CalendarPage').then((m) => ({ default: m.CalendarPage })),
@@ -53,6 +56,7 @@ function AuthenticatedRoutes() {
         <Routes>
           <Route path="/" element={<TodayPage />} />
           <Route path="/apps" element={<AppsPage />} />
+          <Route path="/documents" element={<DocumentsPage />} />
           <Route path="/tasks" element={<TasksPage />} />
           <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/analytics" element={<AnalyticsPage />} />

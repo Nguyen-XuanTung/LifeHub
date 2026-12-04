@@ -11,7 +11,7 @@ Tài liệu này mô tả quy trình triển khai LifeHub lên gói Cloudflare W
 
 - Live URL LifeHub: `https://lifehub.hanpath.workers.dev`
 - Cloudflare D1 Database: `lifehub-db` (`database_id`: `c31fe445-7f4c-4a3d-a367-83efa4f10a57`, khu vực APAC)
-- Các migration đã áp dụng trên remote: `0001_initial_schema.sql`, `0002_integration_and_sync.sql`, `0003_tasks_projects_areas.sql`, `0004_session_key_version.sql`, `0005_catalog_reconciliation.sql`
+- Các migration đã áp dụng trên remote: `0001_initial_schema.sql`, `0002_integration_and_sync.sql`, `0003_tasks_projects_areas.sql`, `0004_session_key_version.sql`, `0005_catalog_reconciliation.sql`, `0006_document_library.sql`
 - Các secret trên Worker `lifehub`: `OWNER_EMAIL`, `ACCESS_KEY_HASH`, `VAPID_SUBJECT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`
 
 Nếu cần tái tạo trên tài khoản mới:
@@ -84,7 +84,7 @@ Kiểm tra nhanh trên `https://lifehub.hanpath.workers.dev`:
 
 1. `GET /api/health` trả về `200 OK` kèm header bảo mật (`Content-Security-Policy`, `X-Frame-Options: DENY`, `Strict-Transport-Security`, `X-Content-Type-Options`, `Referrer-Policy`).
 2. `GET /` trả về `200 OK` kèm đầy đủ header bảo mật từ `public/_headers`.
-3. `GET /api/apps` và `GET /api/tasks` trả về `401 Unauthorized` (xác nhận fail-closed).
+3. `GET /api/apps`, `GET /api/tasks` và `GET /api/documents` trả về `401 Unauthorized` (xác nhận fail-closed).
 4. `POST /api/auth/dev-login` trả về `403 Forbidden` (xác nhận dev login đã khóa ở production).
 5. `GET /manifest.webmanifest` và `GET /sw.js` trả về `200 OK`.
 6. Cron Trigger `* * * * *` đã xác minh qua `npx wrangler tail lifehub --format json` với `outcome: "ok"`, `exceptions: []`, `cpuTime: 3 ms`, `wallTime: 435 ms`.
@@ -99,7 +99,7 @@ npx wrangler deployments list
 npx wrangler rollback <DEPLOYMENT_ID>
 ```
 
-Nếu sự cố liên quan tới dữ liệu D1, sử dụng tính năng D1 Time Travel (lưu lịch sử 7 ngày trên gói Free):
+Nếu sự cố liên quan tới dữ liệu D1 (bao gồm dữ liệu sau khi áp dụng `0006_document_library.sql`), sử dụng tính năng D1 Time Travel (lưu lịch sử 7 ngày trên gói Free) để khôi phục về mốc thời gian trước migration:
 
 ```bash
 npx wrangler d1 time-travel info lifehub-db

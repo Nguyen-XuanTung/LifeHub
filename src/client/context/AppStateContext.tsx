@@ -5,6 +5,10 @@ import type {
   Area,
   CalendarEvent,
   Category,
+  DocumentAssociation,
+  DocumentAssociationEntityType,
+  DocumentCollection,
+  DocumentItem,
   FocusSession,
   Goal,
   Project,
@@ -16,6 +20,12 @@ import type {
   ThemeMode,
   UserSettings,
 } from '@shared/domain/types';
+import {
+  DOCUMENT_TYPE_META,
+  detectDocumentTypeFromUrl,
+  normalizeDocumentUrl,
+} from '@shared/domain/documents';
+import { isValidDocumentUrl } from '@shared/domain/validation';
 import { ApiError, apiFetch } from '../lib/apiClient';
 import { APP_BUILD_INFO, fetchLatestBuildInfo } from '../lib/buildInfo';
 import {
@@ -75,6 +85,9 @@ interface AppStateContextValue {
   areas: Area[];
   projects: Project[];
   tasks: Task[];
+  documentCollections: DocumentCollection[];
+  documents: DocumentItem[];
+  documentAssociations: DocumentAssociation[];
   settings: UserSettings | null;
   isDark: boolean;
   quickCaptureOpen: boolean;
@@ -102,10 +115,61 @@ interface AppStateContextValue {
     createReminder?: boolean;
     createCalendarEvent?: boolean;
     subtasks?: Array<{ title: string; isCompleted?: boolean }>;
+    documentIds?: string[];
   }) => Promise<Task | null>;
-  updateTask: (taskId: string, patch: Partial<Task> & { syncReminder?: boolean; syncCalendarEvent?: boolean }) => Promise<Task | null>;
+  updateTask: (
+    taskId: string,
+    patch: Partial<Task> & { syncReminder?: boolean; syncCalendarEvent?: boolean; documentIds?: string[] },
+  ) => Promise<Task | null>;
   toggleTaskComplete: (task: Task) => Promise<void>;
   deleteTask: (taskId: string) => Promise<void>;
+  createDocument: (input: {
+    collectionId?: string | null;
+    title: string;
+    url: string;
+    docType?: DocumentItem['docType'];
+    description?: string;
+    notes?: string;
+    iconValue?: string;
+    color?: string;
+    tags?: string[];
+    isFavorite?: boolean;
+    isPinned?: boolean;
+  }) => Promise<{ document: DocumentItem | null; duplicateMatches: DocumentItem[] }>;
+  updateDocument: (
+    documentId: string,
+    patch: Partial<DocumentItem>,
+  ) => Promise<DocumentItem | null>;
+  softDeleteDocument: (documentId: string) => Promise<void>;
+  restoreDocument: (documentId: string) => Promise<void>;
+  permanentDeleteDocument: (documentId: string) => Promise<void>;
+  openDocument: (doc: DocumentItem) => void;
+  createDocumentCollection: (input: {
+    parentId?: string | null;
+    name: string;
+    description?: string;
+    iconValue?: string;
+    color?: string;
+    isPinned?: boolean;
+  }) => Promise<DocumentCollection | null>;
+  updateDocumentCollection: (
+    collectionId: string,
+    patch: Partial<DocumentCollection>,
+  ) => Promise<DocumentCollection | null>;
+  deleteDocumentCollection: (
+    collectionId: string,
+    options: { mode: 'move_to_root' | 'move_to_collection' | 'trash_documents'; targetCollectionId?: string | null },
+  ) => Promise<void>;
+  linkDocumentToEntity: (
+    documentId: string,
+    entityType: DocumentAssociationEntityType,
+    entityId: string,
+  ) => Promise<void>;
+  unlinkDocumentFromEntity: (
+    documentId: string,
+    entityType: DocumentAssociationEntityType,
+    entityId: string,
+  ) => Promise<void>;
   flushOutbox: () => Promise<void>;
   resolveConflictKeepServer: (mutationId: string) => Promise<void>;
   applyWaitingSw: () => void;
@@ -190,6 +254,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [areas, setAreas] = useState<Area[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [documentCollections, setDocumentCollections] = useState<DocumentCollection[]>([]);
+  const [documents, setDocuments] = useState<DocumentItem[]>([]);
+  const [documentAssociations, setDocumentAssociations] = useState<DocumentAssociation[]>([]);
   const [settings, setSettings] = useState<UserSettings | null>(null);
   const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -224,6 +291,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setAreas(snap.areas);
     setProjects(snap.projects);
     setTasks(snap.tasks);
+    setDocumentCollections(snap.documentCollections);
+    setDocuments(snap.documents);
+    setDocumentAssociations(snap.documentAssociations);
     if (snap.settings) {
       setSettings(snap.settings);
       setIsDark(applyThemeToDocument(snap.settings.theme));
@@ -298,6 +368,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           areas: Area[];
           projects: Project[];
           tasks: Task[];
+          documentCollections?: DocumentCollection[];
+          documents?: DocumentItem[];
+          documentAssociations?: DocumentAssociation[];
         }>('/api/sync/pull'),
         apiFetch<{ reminders: Reminder[]; occurrences: ReminderOccurrence[] }>('/api/reminders'),
         apiFetch<{ sessions: FocusSession[] }>('/api/focus/sessions'),
@@ -313,6 +386,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setAreas(pullRes.areas ?? []);
       setProjects(pullRes.projects ?? []);
       setTasks(pullRes.tasks ?? []);
+      setDocumentCollections(pullRes.documentCollections ?? []);
+      setDocuments(pullRes.documents ?? []);
+      setDocumentAssociations(pullRes.documentAssociations ?? []);
       setFocusSessions(focusRes.sessions);
       if (themeGen === themeGenRef.current) {
         setSettings(pullRes.settings);
@@ -330,6 +406,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         areas: pullRes.areas ?? [],
         projects: pullRes.projects ?? [],
         tasks: pullRes.tasks ?? [],
+        documentCollections: pullRes.documentCollections ?? [],
+        documents: pullRes.documents ?? [],
+        documentAssociations: pullRes.documentAssociations ?? [],
         settings: pullRes.settings,
       });
     } catch (err) {
@@ -372,6 +451,56 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
             }
             return [mutation.payload as unknown as Task, ...prev];
           });
+        }
+      } else if (mutation.entityType === 'document') {
+        if (mutation.operation === 'delete' && Boolean(mutation.payload['permanent'])) {
+          setDocuments((prev) => prev.filter((d) => d.id !== mutation.entityId));
+          await offlineDb.documents.delete(mutation.entityId);
+        } else if (mutation.operation === 'delete') {
+          const delIso = new Date().toISOString();
+          setDocuments((prev) =>
+            prev.map((d) =>
+              d.id === mutation.entityId ? { ...d, deletedAt: delIso, isPinned: false } : d,
+            ),
+          );
+          const cur = await offlineDb.documents.get(mutation.entityId);
+          if (cur) {
+            await offlineDb.documents.put({ ...cur, deletedAt: delIso, isPinned: false });
+          }
+        } else {
+          setDocuments((prev) => {
+            const exists = prev.some((d) => d.id === mutation.entityId);
+            if (exists) {
+              return prev.map((d) =>
+                d.id === mutation.entityId ? ({ ...d, ...mutation.payload } as DocumentItem) : d,
+              );
+            }
+            return [mutation.payload as unknown as DocumentItem, ...prev];
+          });
+        }
+      } else if (mutation.entityType === 'document_collection') {
+        if (mutation.operation === 'delete') {
+          setDocumentCollections((prev) => prev.filter((c) => c.id !== mutation.entityId));
+          await offlineDb.documentCollections.delete(mutation.entityId);
+        } else {
+          setDocumentCollections((prev) => {
+            const exists = prev.some((c) => c.id === mutation.entityId);
+            if (exists) {
+              return prev.map((c) =>
+                c.id === mutation.entityId ? ({ ...c, ...mutation.payload } as DocumentCollection) : c,
+              );
+            }
+            return [...prev, mutation.payload as unknown as DocumentCollection];
+          });
+        }
+      } else if (mutation.entityType === 'document_association') {
+        if (mutation.operation === 'delete') {
+          setDocumentAssociations((prev) => prev.filter((a) => a.id !== mutation.entityId));
+          await offlineDb.documentAssociations.delete(mutation.entityId);
+        } else {
+          const item = mutation.payload as unknown as DocumentAssociation;
+          setDocumentAssociations((prev) => [item, ...prev.filter((a) => a.id !== item.id)]);
+          await offlineDb.documentAssociations.put(item);
         }
       }
     },
@@ -544,6 +673,445 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     [enqueueOfflineMutation, tasks],
   );
 
+  const createDocument: AppStateContextValue['createDocument'] = useCallback(
+    async (input) => {
+      if (navigator.onLine) {
+        try {
+          const res = await apiFetch<{
+            document: DocumentItem | null;
+            duplicateMatches: DocumentItem[];
+          }>('/api/documents', {
+            method: 'POST',
+            json: input,
+          });
+          if (res.document) {
+            setDocuments((prev) => [
+              res.document!,
+              ...prev.filter((d) => d.id !== res.document!.id),
+            ]);
+            await offlineDb.documents.put(res.document);
+          }
+          return res;
+        } catch (err) {
+          if (err instanceof ApiError) throw err;
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      const id = crypto.randomUUID();
+      const docType = input.docType ?? detectDocumentTypeFromUrl(input.url);
+      const meta = DOCUMENT_TYPE_META[docType];
+      const offlineDoc: DocumentItem = {
+        id,
+        userId: user?.id ?? 'offline',
+        collectionId: input.collectionId ?? null,
+        title: input.title.trim(),
+        url: input.url.trim(),
+        normalizedUrl: normalizeDocumentUrl(input.url),
+        docType,
+        description: input.description?.trim() ?? '',
+        notes: input.notes?.trim() ?? '',
+        iconValue: input.iconValue ?? meta.defaultIcon,
+        color: input.color ?? meta.defaultColor,
+        tags: input.tags ?? [],
+        sortOrder: documents.length * 10,
+        isFavorite: Boolean(input.isFavorite),
+        isPinned: Boolean(input.isPinned),
+        isArchived: false,
+        lastOpenedAt: null,
+        openCount: 0,
+        deletedAt: null,
+        version: 1,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      await offlineDb.documents.put(offlineDoc);
+      await enqueueOfflineMutation({
+        entityType: 'document',
+        operation: 'upsert',
+        entityId: id,
+        baseVersion: null,
+        payload: offlineDoc as unknown as Record<string, unknown>,
+      });
+      return { document: offlineDoc, duplicateMatches: [] };
+    },
+    [documents.length, enqueueOfflineMutation, user?.id],
+  );
+
+  const updateDocument: AppStateContextValue['updateDocument'] = useCallback(
+    async (documentId, patch) => {
+      const existing = documents.find((d) => d.id === documentId);
+      if (navigator.onLine) {
+        try {
+          const res = await apiFetch<{ document: DocumentItem | null }>(
+            `/api/documents/${encodeURIComponent(documentId)}`,
+            {
+              method: 'PATCH',
+              json: patch,
+            },
+          );
+          if (res.document) {
+            setDocuments((prev) => prev.map((d) => (d.id === documentId ? res.document! : d)));
+            await offlineDb.documents.put(res.document);
+          }
+          return res.document;
+        } catch (err) {
+          if (err instanceof ApiError) throw err;
+        }
+      }
+
+      if (!existing) return null;
+      const nextUrl = patch.url ?? existing.url;
+      const merged: DocumentItem = {
+        ...existing,
+        ...patch,
+        normalizedUrl: patch.url ? normalizeDocumentUrl(nextUrl) : existing.normalizedUrl,
+        updatedAt: new Date().toISOString(),
+      };
+      await offlineDb.documents.put(merged);
+      await enqueueOfflineMutation({
+        entityType: 'document',
+        operation: 'upsert',
+        entityId: documentId,
+        baseVersion: existing.version,
+        payload: patch as Record<string, unknown>,
+      });
+      return merged;
+    },
+    [documents, enqueueOfflineMutation],
+  );
+
+  const softDeleteDocument: AppStateContextValue['softDeleteDocument'] = useCallback(
+    async (documentId) => {
+      if (navigator.onLine) {
+        try {
+          await apiFetch(`/api/documents/${encodeURIComponent(documentId)}`, { method: 'DELETE' });
+          await refreshAll();
+          return;
+        } catch (err) {
+          if (err instanceof ApiError) throw err;
+        }
+      }
+
+      const existing = documents.find((d) => d.id === documentId);
+      await enqueueOfflineMutation({
+        entityType: 'document',
+        operation: 'delete',
+        entityId: documentId,
+        baseVersion: existing?.version ?? null,
+        payload: { permanent: false },
+      });
+    },
+    [documents, enqueueOfflineMutation, refreshAll],
+  );
+
+  const restoreDocument: AppStateContextValue['restoreDocument'] = useCallback(
+    async (documentId) => {
+      if (navigator.onLine) {
+        try {
+          await apiFetch(`/api/documents/${encodeURIComponent(documentId)}/restore`, {
+            method: 'POST',
+          });
+          await refreshAll();
+          return;
+        } catch (err) {
+          if (err instanceof ApiError) throw err;
+        }
+      }
+
+      const existing = documents.find((d) => d.id === documentId);
+      if (!existing) return;
+      const restored: DocumentItem = {
+        ...existing,
+        deletedAt: null,
+        isArchived: false,
+        updatedAt: new Date().toISOString(),
+      };
+      await offlineDb.documents.put(restored);
+      await enqueueOfflineMutation({
+        entityType: 'document',
+        operation: 'upsert',
+        entityId: documentId,
+        baseVersion: existing.version,
+        payload: { deletedAt: null, isArchived: false },
+      });
+    },
+    [documents, enqueueOfflineMutation, refreshAll],
+  );
+
+  const permanentDeleteDocument: AppStateContextValue['permanentDeleteDocument'] = useCallback(
+    async (documentId) => {
+      if (navigator.onLine) {
+        try {
+          await apiFetch(`/api/documents/${encodeURIComponent(documentId)}?permanent=true`, {
+            method: 'DELETE',
+          });
+          setDocuments((prev) => prev.filter((d) => d.id !== documentId));
+          setDocumentAssociations((prev) => prev.filter((a) => a.documentId !== documentId));
+          await offlineDb.documents.delete(documentId);
+          return;
+        } catch (err) {
+          if (err instanceof ApiError) throw err;
+        }
+      }
+
+      const existing = documents.find((d) => d.id === documentId);
+      await enqueueOfflineMutation({
+        entityType: 'document',
+        operation: 'delete',
+        entityId: documentId,
+        baseVersion: existing?.version ?? null,
+        payload: { permanent: true },
+      });
+    },
+    [documents, enqueueOfflineMutation],
+  );
+
+  const openDocument: AppStateContextValue['openDocument'] = useCallback((doc) => {
+    if (!isValidDocumentUrl(doc.url)) return;
+    if (navigator.onLine) {
+      try {
+        const csrf = (() => {
+          const prefix = 'lh_csrf=';
+          for (const part of document.cookie.split(';')) {
+            const trimmed = part.trim();
+            if (trimmed.startsWith(prefix)) return decodeURIComponent(trimmed.slice(prefix.length));
+          }
+          return null;
+        })();
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (csrf) headers['X-CSRF-Token'] = csrf;
+        void fetch(`/api/documents/${encodeURIComponent(doc.id)}/open`, {
+          method: 'POST',
+          headers,
+          credentials: 'same-origin',
+          keepalive: true,
+          body: '{}',
+        })
+          .then(async (res) => {
+            if (!res.ok) return;
+            const data = (await res.json().catch(() => null)) as {
+              lastOpenedAt?: string;
+              openCount?: number;
+            } | null;
+            if (data) {
+              setDocuments((prev) =>
+                prev.map((d) =>
+                  d.id === doc.id
+                    ? {
+                        ...d,
+                        lastOpenedAt: data.lastOpenedAt ?? new Date().toISOString(),
+                        openCount: data.openCount ?? d.openCount + 1,
+                      }
+                    : d,
+                ),
+              );
+            }
+          })
+          .catch(() => undefined);
+      } catch {
+        // Non-blocking telemetry
+      }
+    }
+
+    const opened = window.open(doc.url, '_blank', 'noopener,noreferrer');
+    if (!opened) {
+      const anchor = document.createElement('a');
+      anchor.href = doc.url;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+      anchor.click();
+    }
+  }, []);
+
+  const createDocumentCollection: AppStateContextValue['createDocumentCollection'] = useCallback(
+    async (input) => {
+      if (navigator.onLine) {
+        try {
+          const res = await apiFetch<{ collection: DocumentCollection | null }>(
+            '/api/document-collections',
+            {
+              method: 'POST',
+              json: input,
+            },
+          );
+          if (res.collection) {
+            setDocumentCollections((prev) => [...prev, res.collection!]);
+            await offlineDb.documentCollections.put(res.collection);
+          }
+          return res.collection;
+        } catch (err) {
+          if (err instanceof ApiError) throw err;
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      const id = crypto.randomUUID();
+      const offlineCol: DocumentCollection = {
+        id,
+        userId: user?.id ?? 'offline',
+        parentId: input.parentId ?? null,
+        name: input.name.trim(),
+        description: input.description?.trim() ?? '',
+        iconValue: input.iconValue ?? 'Folder',
+        color: input.color ?? '#315C49',
+        sortOrder: documentCollections.length * 10,
+        isPinned: Boolean(input.isPinned),
+        deletedAt: null,
+        version: 1,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      await offlineDb.documentCollections.put(offlineCol);
+      await enqueueOfflineMutation({
+        entityType: 'document_collection',
+        operation: 'upsert',
+        entityId: id,
+        baseVersion: null,
+        payload: offlineCol as unknown as Record<string, unknown>,
+      });
+      return offlineCol;
+    },
+    [documentCollections.length, enqueueOfflineMutation, user?.id],
+  );
+
+  const updateDocumentCollection: AppStateContextValue['updateDocumentCollection'] = useCallback(
+    async (collectionId, patch) => {
+      const existing = documentCollections.find((c) => c.id === collectionId);
+      if (navigator.onLine) {
+        try {
+          const res = await apiFetch<{ collection: DocumentCollection | null }>(
+            `/api/document-collections/${encodeURIComponent(collectionId)}`,
+            {
+              method: 'PATCH',
+              json: patch,
+            },
+          );
+          if (res.collection) {
+            setDocumentCollections((prev) =>
+              prev.map((c) => (c.id === collectionId ? res.collection! : c)),
+            );
+            await offlineDb.documentCollections.put(res.collection);
+          }
+          return res.collection;
+        } catch (err) {
+          if (err instanceof ApiError) throw err;
+        }
+      }
+
+      if (!existing) return null;
+      const merged: DocumentCollection = {
+        ...existing,
+        ...patch,
+        updatedAt: new Date().toISOString(),
+      };
+      await offlineDb.documentCollections.put(merged);
+      await enqueueOfflineMutation({
+        entityType: 'document_collection',
+        operation: 'upsert',
+        entityId: collectionId,
+        baseVersion: existing.version,
+        payload: patch as Record<string, unknown>,
+      });
+      return merged;
+    },
+    [documentCollections, enqueueOfflineMutation],
+  );
+
+  const deleteDocumentCollection: AppStateContextValue['deleteDocumentCollection'] = useCallback(
+    async (collectionId, options) => {
+      if (navigator.onLine) {
+        await apiFetch(`/api/document-collections/${encodeURIComponent(collectionId)}`, {
+          method: 'DELETE',
+          json: options,
+        });
+        await refreshAll();
+        return;
+      }
+
+      const existing = documentCollections.find((c) => c.id === collectionId);
+      await enqueueOfflineMutation({
+        entityType: 'document_collection',
+        operation: 'delete',
+        entityId: collectionId,
+        baseVersion: existing?.version ?? null,
+        payload: {},
+      });
+    },
+    [documentCollections, enqueueOfflineMutation, refreshAll],
+  );
+
+  const linkDocumentToEntity: AppStateContextValue['linkDocumentToEntity'] = useCallback(
+    async (documentId, entityType, entityId) => {
+      if (navigator.onLine) {
+        const res = await apiFetch<{ association: DocumentAssociation | null }>(
+          '/api/document-associations',
+          {
+            method: 'POST',
+            json: { documentId, entityType, entityId },
+          },
+        );
+        if (res.association) {
+          setDocumentAssociations((prev) => [
+            res.association!,
+            ...prev.filter((a) => a.id !== res.association!.id),
+          ]);
+          await offlineDb.documentAssociations.put(res.association);
+        }
+        return;
+      }
+
+      const assoc: DocumentAssociation = {
+        id: crypto.randomUUID(),
+        userId: user?.id ?? 'offline',
+        documentId,
+        entityType,
+        entityId,
+        createdAt: new Date().toISOString(),
+      };
+      await enqueueOfflineMutation({
+        entityType: 'document_association',
+        operation: 'upsert',
+        entityId: assoc.id,
+        baseVersion: null,
+        payload: assoc as unknown as Record<string, unknown>,
+      });
+    },
+    [enqueueOfflineMutation, user?.id],
+  );
+
+  const unlinkDocumentFromEntity: AppStateContextValue['unlinkDocumentFromEntity'] = useCallback(
+    async (documentId, entityType, entityId) => {
+      const existing = documentAssociations.find(
+        (a) => a.documentId === documentId && a.entityType === entityType && a.entityId === entityId,
+      );
+      if (navigator.onLine) {
+        await apiFetch('/api/document-associations', {
+          method: 'DELETE',
+          json: { documentId, entityType, entityId },
+        });
+        setDocumentAssociations((prev) =>
+          prev.filter(
+            (a) => !(a.documentId === documentId && a.entityType === entityType && a.entityId === entityId),
+          ),
+        );
+        if (existing) await offlineDb.documentAssociations.delete(existing.id);
+        return;
+      }
+
+      if (existing) {
+        await enqueueOfflineMutation({
+          entityType: 'document_association',
+          operation: 'delete',
+          entityId: existing.id,
+          baseVersion: null,
+          payload: {},
+        });
+      }
+    },
+    [documentAssociations, enqueueOfflineMutation],
+  );
+
   const resolveConflictKeepServer = useCallback(
     async (mutationId: string) => {
       const target = await offlineDb.outbox.where('mutationId').equals(mutationId).first();
@@ -595,6 +1163,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setAreas([]);
     setProjects([]);
     setTasks([]);
+    setDocumentCollections([]);
+    setDocuments([]);
+    setDocumentAssociations([]);
   }, []);
 
   useEffect(() => {
@@ -890,6 +1461,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       areas,
       projects,
       tasks,
+      documentCollections,
+      documents,
+      documentAssociations,
       settings,
       isDark,
       quickCaptureOpen,
@@ -902,6 +1476,17 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       updateTask,
       toggleTaskComplete,
       deleteTask,
+      createDocument,
+      updateDocument,
+      softDeleteDocument,
+      restoreDocument,
+      permanentDeleteDocument,
+      openDocument,
+      createDocumentCollection,
+      updateDocumentCollection,
+      deleteDocumentCollection,
+      linkDocumentToEntity,
+      unlinkDocumentFromEntity,
       flushOutbox,
       resolveConflictKeepServer,
       applyWaitingSw,
@@ -938,6 +1523,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       areas,
       projects,
       tasks,
+      documentCollections,
+      documents,
+      documentAssociations,
       settings,
       isDark,
       quickCaptureOpen,
@@ -948,6 +1536,17 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       updateTask,
       toggleTaskComplete,
       deleteTask,
+      createDocument,
+      updateDocument,
+      softDeleteDocument,
+      restoreDocument,
+      permanentDeleteDocument,
+      openDocument,
+      createDocumentCollection,
+      updateDocumentCollection,
+      deleteDocumentCollection,
+      linkDocumentToEntity,
+      unlinkDocumentFromEntity,
       flushOutbox,
       resolveConflictKeepServer,
       applyWaitingSw,

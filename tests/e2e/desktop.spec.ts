@@ -188,7 +188,7 @@ test.describe('LifeHub Responsive 8-Viewport Sweep & Desktop Visual QA', () => {
 
     for (const vp of viewports) {
       await page.setViewportSize(vp);
-      for (const route of ['/', '/apps', '/tasks', '/calendar', '/analytics', '/settings']) {
+      for (const route of ['/', '/apps', '/documents', '/tasks', '/calendar', '/analytics', '/settings']) {
         await page.goto(route);
         const overflow = await page.evaluate(() => {
           return document.documentElement.scrollWidth > document.documentElement.clientWidth;

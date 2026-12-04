@@ -5,6 +5,8 @@ import {
   CalendarDays,
   Check,
   Download,
+  ExternalLink,
+  FileText,
   Pause,
   Pencil,
   Play,
@@ -47,9 +49,35 @@ function todayIsoDate(tz: string): string {
 }
 
 export function CalendarPage() {
-  const { apps, events, reminders, goals, tasks, settings, refreshAll, toggleTaskComplete } =
-    useAppState();
+  const {
+    apps,
+    events,
+    reminders,
+    goals,
+    tasks,
+    documents,
+    documentAssociations,
+    settings,
+    refreshAll,
+    toggleTaskComplete,
+    openDocument,
+  } = useAppState();
   const tz = settings?.timezone ?? 'Asia/Ho_Chi_Minh';
+
+  const activeDocs = useMemo(() => documents.filter((d) => !d.deletedAt), [documents]);
+  const activeDocMap = useMemo(() => new Map(activeDocs.map((d) => [d.id, d])), [activeDocs]);
+  const eventDocsMap = useMemo(() => {
+    const map = new Map<string, typeof activeDocs>();
+    for (const assoc of documentAssociations) {
+      if (assoc.entityType !== 'event') continue;
+      const doc = activeDocMap.get(assoc.documentId);
+      if (!doc) continue;
+      const list = map.get(assoc.entityId) ?? [];
+      list.push(doc);
+      map.set(assoc.entityId, list);
+    }
+    return map;
+  }, [activeDocMap, documentAssociations]);
 
   const [tab, setTab] = useState<CalendarTab>('agenda');
   const [selectedDay, setSelectedDay] = useState(() => todayIsoDate(tz));
@@ -63,6 +91,7 @@ export function CalendarPage() {
   const [evDate, setEvDate] = useState(() => todayIsoDate(tz));
   const [evTime, setEvTime] = useState('09:00');
   const [evAppId, setEvAppId] = useState('');
+  const [evDocumentIds, setEvDocumentIds] = useState<string[]>([]);
 
   // Reminder modal
   const [remOpen, setRemOpen] = useState(false);
@@ -78,6 +107,7 @@ export function CalendarPage() {
   const [remInactivityHours, setRemInactivityHours] = useState(48);
   const [remAppId, setRemAppId] = useState('');
   const [remGoalId, setRemGoalId] = useState('');
+  const [remDocumentId, setRemDocumentId] = useState('');
   const [remPriority, setRemPriority] = useState<'low' | 'normal' | 'high'>('normal');
   const [remError, setRemError] = useState<string | null>(null);
 
@@ -170,6 +200,7 @@ export function CalendarPage() {
     setEvDate(selectedDay);
     setEvTime('09:00');
     setEvAppId('');
+    setEvDocumentIds([]);
     setEventOpen(true);
   }
 
@@ -188,6 +219,11 @@ export function CalendarPage() {
       }).format(new Date(ev.startUtc)),
     );
     setEvAppId(ev.appId ?? '');
+    setEvDocumentIds(
+      documentAssociations
+        .filter((a) => a.entityType === 'event' && a.entityId === ev.id)
+        .map((a) => a.documentId),
+    );
     setEventOpen(true);
   }
 
@@ -211,6 +247,7 @@ export function CalendarPage() {
       startUtc,
       timezone: tz,
       appId: evAppId || null,
+      documentIds: evDocumentIds,
     };
 
     if (editingEventId) {
@@ -251,6 +288,7 @@ export function CalendarPage() {
     setRemInactivityHours(48);
     setRemAppId('');
     setRemGoalId('');
+    setRemDocumentId('');
     setRemPriority('normal');
     setRemError(null);
     setRemOpen(true);
@@ -269,6 +307,7 @@ export function CalendarPage() {
     setRemInactivityHours(r.inactivityHours ?? 48);
     setRemAppId(r.appId ?? '');
     setRemGoalId(r.goalId ?? '');
+    setRemDocumentId(r.documentId ?? '');
     setRemPriority(r.priority);
     setRemError(null);
     setRemOpen(true);
@@ -291,6 +330,7 @@ export function CalendarPage() {
       startDate: remStartDate,
       appId: remAppId || null,
       goalId: remGoalId || null,
+      documentId: remDocumentId || null,
       priority: remPriority,
       isEnabled: true,
     };
@@ -485,7 +525,9 @@ export function CalendarPage() {
             <p className="text-sm text-[var(--muted)]">Chưa có hoạt động nào trong chế độ xem này.</p>
           ) : (
             <ul className="divide-y divide-[var(--border)]">
-              {visibleEvents.map((ev) => (
+              {visibleEvents.map((ev) => {
+                const evDocs = eventDocsMap.get(ev.id) ?? [];
+                return (
                 <li key={ev.id} className="flex items-start justify-between gap-3 py-3 first:pt-0 last:pb-0">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
@@ -504,6 +546,22 @@ export function CalendarPage() {
                         timeStyle: 'short',
                       }).format(new Date(ev.startUtc))}
                     </div>
+                    {evDocs.length > 0 ? (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {evDocs.map((d) => (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={() => openDocument(d)}
+                            className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--primary)] hover:border-[var(--primary)]"
+                          >
+                            <FileText size={11} aria-hidden="true" />
+                            <span>{d.title}</span>
+                            <ExternalLink size={10} aria-hidden="true" />
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
                   </div>
 
                   <div className="flex items-center gap-1">
@@ -535,7 +593,8 @@ export function CalendarPage() {
                     </button>
                   </div>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
 
@@ -730,6 +789,57 @@ export function CalendarPage() {
             Ghi chú
             <textarea rows={2} value={evDesc} onChange={(e) => setEvDesc(e.target.value)} className="lh-input mt-1 py-2" />
           </label>
+          {activeDocs.length > 0 ? (
+            <div className="space-y-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-3 text-xs">
+              <div className="font-medium">Tài liệu liên kết ({evDocumentIds.length})</div>
+              {evDocumentIds.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {evDocumentIds.map((docId) => {
+                    const doc = activeDocMap.get(docId);
+                    if (!doc) return null;
+                    return (
+                      <span
+                        key={docId}
+                        className="inline-flex items-center gap-1 rounded-md bg-[var(--surface)] px-2 py-1"
+                      >
+                        <span>{doc.title}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEvDocumentIds((prev) => prev.filter((id) => id !== docId))
+                          }
+                          aria-label={`Gỡ ${doc.title}`}
+                          className="text-[var(--danger)]"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    );
+                  })}
+                </div>
+              ) : null}
+              <select
+                value=""
+                aria-label="Gắn tài liệu vào sự kiện"
+                className="lh-input min-h-[38px] text-xs"
+                onChange={(e) => {
+                  const id = e.target.value;
+                  if (id && !evDocumentIds.includes(id)) {
+                    setEvDocumentIds((prev) => [...prev, id]);
+                  }
+                }}
+              >
+                <option value="">+ Gắn tài liệu học tập...</option>
+                {activeDocs
+                  .filter((d) => !evDocumentIds.includes(d.id))
+                  .map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.title}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          ) : null}
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" className="lh-btn-secondary" onClick={() => setEventOpen(false)}>Hủy</button>
             <button type="submit" className="lh-btn-primary">Lưu hoạt động</button>
@@ -842,6 +952,21 @@ export function CalendarPage() {
                 {apps.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-xs font-medium text-[var(--text-secondary)]">
+              Tài liệu liên kết
+              <select
+                value={remDocumentId}
+                onChange={(e) => setRemDocumentId(e.target.value)}
+                className="lh-input mt-1"
+              >
+                <option value="">Không gắn tài liệu</option>
+                {activeDocs.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.title}
                   </option>
                 ))}
               </select>

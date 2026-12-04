@@ -1,37 +1,29 @@
-import { useState } from 'react';
-import {
-  BookOpen,
-  Brain,
-  Code2,
-  Compass,
-  FileText,
-  Gamepad2,
-  Globe,
-  Languages,
-  Network,
-  Sparkles,
-  Terminal,
-  Wallet,
-} from 'lucide-react';
+import { createElement, useState } from 'react';
+import { Globe } from 'lucide-react';
+import { LUCIDE_ICON_MAP, resolveLucideIcon } from './iconMap';
 
-const ICON_MAP = {
-  BookOpen,
-  Languages,
-  Gamepad2,
-  Network,
-  Globe,
-  Code2,
-  Wallet,
-  Brain,
-  Sparkles,
-  Compass,
-  Terminal,
-  FileText,
-} as const;
+export type AppIconName = keyof typeof LUCIDE_ICON_MAP;
 
-export type AppIconName = keyof typeof ICON_MAP;
+export const AVAILABLE_ICON_NAMES: string[] = Object.keys(LUCIDE_ICON_MAP);
 
-export const AVAILABLE_ICON_NAMES: AppIconName[] = Object.keys(ICON_MAP) as AppIconName[];
+export function GlyphIcon({
+  name,
+  size = 18,
+  className = '',
+  strokeWidth = 1.9,
+}: {
+  name: string;
+  size?: number;
+  className?: string;
+  strokeWidth?: number;
+}) {
+  return createElement(resolveLucideIcon(name, Globe), {
+    size,
+    strokeWidth,
+    className,
+    'aria-hidden': true,
+  });
+}
 
 export function AppIcon({
   iconType,
@@ -83,14 +75,13 @@ export function AppIcon({
     );
   }
 
-  const IconComponent = ICON_MAP[iconValue as AppIconName] ?? Globe;
   return (
     <span
       className="inline-flex shrink-0 items-center justify-center rounded-xl text-white"
       style={{ width: size + 16, height: size + 16, backgroundColor: color }}
       aria-hidden="true"
     >
-      <IconComponent size={size} strokeWidth={1.9} />
+      {createElement(resolveLucideIcon(iconValue, Globe), { size, strokeWidth: 1.9 })}
     </span>
   );
 }

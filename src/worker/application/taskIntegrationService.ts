@@ -447,6 +447,11 @@ export async function deleteTaskWithLinkedEntities(
   if (!existing) return;
 
   const stmts: D1PreparedStatement[] = [
+    db.prepare('DELETE FROM document_associations WHERE user_id = ? AND entity_type = ? AND entity_id = ?').bind(
+      userId,
+      'task',
+      taskId,
+    ),
     db.prepare('DELETE FROM task_subtasks WHERE task_id = ? AND user_id = ?').bind(taskId, userId),
     db.prepare('DELETE FROM tasks WHERE id = ? AND user_id = ?').bind(taskId, userId),
   ];

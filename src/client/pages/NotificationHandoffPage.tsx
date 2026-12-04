@@ -1,8 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Check, Clock, ExternalLink, SkipForward } from 'lucide-react';
-import type { Application, Reminder, ReminderOccurrence, Task } from '@shared/domain/types';
-import { isValidSafeWebUrl, resolveShortcutTargetUrl } from '@shared/domain/validation';
+import { Check, Clock, ExternalLink, FileText, SkipForward } from 'lucide-react';
+import type {
+  Application,
+  DocumentItem,
+  Reminder,
+  ReminderOccurrence,
+  Task,
+} from '@shared/domain/types';
+import { isValidDocumentUrl, isValidSafeWebUrl, resolveShortcutTargetUrl } from '@shared/domain/validation';
 import { launchAppUrl } from '../components/AppLauncherModal';
 import { useAppState } from '../context/AppStateContext';
 import { apiFetch } from '../lib/apiClient';
@@ -13,12 +19,13 @@ interface OccurrenceDetailResponse {
   app: Application | null;
   shortcut: { id: string; label: string; pathOrUrl: string } | null;
   task?: Task | null;
+  document?: DocumentItem | null;
 }
 
 export function NotificationHandoffPage() {
   const { occurrenceId } = useParams<{ occurrenceId: string }>();
   const navigate = useNavigate();
-  const { refreshAll } = useAppState();
+  const { refreshAll, openDocument } = useAppState();
   const [data, setData] = useState<OccurrenceDetailResponse | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -132,6 +139,31 @@ export function NotificationHandoffPage() {
                     <span>Hoàn thành công việc này</span>
                   </button>
                 ) : null}
+              </div>
+            ) : null}
+
+            {data.document && isValidDocumentUrl(data.document.url) ? (
+              <div className="lh-surface-subtle space-y-2 p-3.5 text-sm">
+                <div className="flex items-center gap-2 font-semibold">
+                  <FileText size={16} className="text-[var(--primary)]" aria-hidden="true" />
+                  <span>{data.document.title}</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="lh-btn-primary min-h-[38px] px-3 text-xs"
+                    onClick={() => openDocument(data.document!)}
+                  >
+                    <ExternalLink size={14} aria-hidden="true" />
+                    <span>Mở tài liệu</span>
+                  </button>
+                  <Link
+                    to={`/documents?docId=${encodeURIComponent(data.document.id)}`}
+                    className="lh-btn-secondary min-h-[38px] px-3 text-xs no-underline"
+                  >
+                    Xem trong Tài liệu
+                  </Link>
+                </div>
               </div>
             ) : null}
 

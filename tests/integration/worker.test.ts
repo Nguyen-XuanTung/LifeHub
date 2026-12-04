@@ -77,6 +77,7 @@ beforeAll(async () => {
   await applySqlFile(env.DB, resolve(process.cwd(), 'migrations/0003_tasks_projects_areas.sql'));
   await applySqlFile(env.DB, resolve(process.cwd(), 'migrations/0004_session_key_version.sql'));
   await applySqlFile(env.DB, resolve(process.cwd(), 'migrations/0005_catalog_reconciliation.sql'));
+  await applySqlFile(env.DB, resolve(process.cwd(), 'migrations/0006_document_library.sql'));
 });
 
 afterAll(async () => {
@@ -1306,5 +1307,323 @@ describe('LifeHub Worker & D1 Integration Suite', () => {
     expect(exportTasksJson.data.tasks.length).toBeGreaterThanOrEqual(1);
     expect(exportTasksJson.data.areas.length).toBeGreaterThanOrEqual(1);
     expect(exportTasksJson.data.projects.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('supports full Document Library lifecycle, collections, safety rules, sync, associations, import/export and security', async () => {
+    // 1. Auth fail-closed & CSRF check on Document endpoints
+    const unauthDocs = await worker.fetch(new Request('http://127.0.0.1:8787/api/documents'), env);
+    expect(unauthDocs.status).toBe(401);
+
+    const noCsrfDoc = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/documents', {
+        method: 'POST',
+        headers: {
+          Cookie: `lh_session=${sessionCookie}; lh_csrf=${csrfToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ title: 'NoCsrf', url: 'https://example.com/a.pdf' }),
+      }),
+      env,
+    );
+    expect(noCsrfDoc.status).toBe(403);
+
+    // 2. Security regression: reject javascript:/data:/file: URLs across create & import
+    for (const badUrl of ['javascript:alert(1)', 'data:text/html,hi', 'file:///etc/passwd']) {
+      const badRes = await worker.fetch(
+        new Request('http://127.0.0.1:8787/api/documents', {
+          method: 'POST',
+          headers: authedHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ title: 'Bad', url: badUrl }),
+        }),
+        env,
+      );
+      expect(badRes.status).toBe(400);
+    }
+
+    // 3. Collection CRUD, nested subfolder, and cycle prevention
+    const colParentRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/document-collections', {
+        method: 'POST',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          name: 'Đại học',
+          iconValue: 'GraduationCap',
+          color: '#2563EB',
+          isPinned: true,
+        }),
+      }),
+      env,
+    );
+    expect(colParentRes.status).toBe(201);
+    const { collection: colParent } = (await colParentRes.json()) as {
+      collection: { id: string; version: number };
+    };
+
+    const colChildRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/document-collections', {
+        method: 'POST',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          name: 'Kiến trúc phần mềm',
+          parentId: colParent.id,
+        }),
+      }),
+      env,
+    );
+    expect(colChildRes.status).toBe(201);
+    const { collection: colChild } = (await colChildRes.json()) as {
+      collection: { id: string };
+    };
+
+    // Moving parent inside child must be rejected with 400 COLLECTION_CYCLE
+    const cycleRes = await worker.fetch(
+      new Request(`http://127.0.0.1:8787/api/document-collections/${colParent.id}`, {
+        method: 'PATCH',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ parentId: colChild.id }),
+      }),
+      env,
+    );
+    expect(cycleRes.status).toBe(400);
+
+    // 4. Document CRUD, auto type detection, duplicate detection vs same-title distinct URL, tags, open count
+    const driveDocRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/documents', {
+        method: 'POST',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          title: 'Đề thi',
+          url: 'https://drive.google.com/drive/u/0/folders/1SoftwareArchFolder?usp=sharing',
+          collectionId: colChild.id,
+          tags: ['OnThi', 'KienTruc'],
+          isPinned: true,
+        }),
+      }),
+      env,
+    );
+    expect(driveDocRes.status).toBe(201);
+    const { document: driveDoc } = (await driveDocRes.json()) as {
+      document: { id: string; docType: string; tags: string[]; version: number };
+    };
+    expect(driveDoc.docType).toBe('gdrive_folder');
+    expect(driveDoc.tags).toEqual(['onthi', 'kientruc']);
+
+    // Normalized duplicate detection warns for canonical match, while distinct URL with same title is clean
+    const dupCheckRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/documents/check-duplicate', {
+        method: 'POST',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          url: 'https://drive.google.com/drive/folders/1SoftwareArchFolder?utm_source=share',
+        }),
+      }),
+      env,
+    );
+    expect(dupCheckRes.status).toBe(200);
+    const dupCheck = (await dupCheckRes.json()) as { isDuplicate: boolean; matches: unknown[] };
+    expect(dupCheck.isDuplicate).toBe(true);
+    expect(dupCheck.matches).toHaveLength(1);
+
+    const sameTitleDifferentUrlRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/documents', {
+        method: 'POST',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          title: 'Đề thi',
+          url: 'https://example.com/midterm-architecture.pdf',
+          collectionId: colChild.id,
+        }),
+      }),
+      env,
+    );
+    expect(sameTitleDifferentUrlRes.status).toBe(201);
+    const secondDocJson = (await sameTitleDifferentUrlRes.json()) as {
+      document: { id: string; docType: string };
+      duplicateMatches: unknown[];
+    };
+    expect(secondDocJson.document.docType).toBe('pdf');
+    expect(secondDocJson.duplicateMatches).toHaveLength(0);
+
+    // Open document increments open_count
+    const openRes = await worker.fetch(
+      new Request(`http://127.0.0.1:8787/api/documents/${driveDoc.id}/open`, {
+        method: 'POST',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: '{}',
+      }),
+      env,
+    );
+    expect(openRes.status).toBe(200);
+    const openJson = (await openRes.json()) as { openCount: number };
+    expect(openJson.openCount).toBe(1);
+
+    // 5. Task + Reminder + Occurrence document associations
+    const taskAssocRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/tasks', {
+        method: 'POST',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          title: 'Ôn thi kiến trúc phần mềm',
+          status: 'todo',
+          documentIds: [driveDoc.id, secondDocJson.document.id],
+        }),
+      }),
+      env,
+    );
+    expect(taskAssocRes.status).toBe(201);
+    const { task: assocTask } = (await taskAssocRes.json()) as { task: { id: string } };
+    const assocListRes = await worker.fetch(
+      new Request(`http://127.0.0.1:8787/api/document-associations?entityType=task&entityId=${assocTask.id}`, {
+        headers: authedHeaders(),
+      }),
+      env,
+    );
+    const assocListJson = (await assocListRes.json()) as { associations: unknown[] };
+    expect(assocListJson.associations).toHaveLength(2);
+
+    const docRemRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/reminders', {
+        method: 'POST',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          title: 'Đọc slide kiến trúc',
+          scheduleKind: 'daily',
+          localTime: '20:00',
+          startDate: '2026-12-05',
+          documentId: driveDoc.id,
+        }),
+      }),
+      env,
+    );
+    expect(docRemRes.status).toBe(201);
+
+    // 6. Soft delete -> Restore -> Permanent delete with tombstone & Incremental Sync + Conflict
+    const trashRes = await worker.fetch(
+      new Request(`http://127.0.0.1:8787/api/documents/${secondDocJson.document.id}`, {
+        method: 'DELETE',
+        headers: authedHeaders(),
+      }),
+      env,
+    );
+    expect(trashRes.status).toBe(200);
+
+    const restoreRes = await worker.fetch(
+      new Request(`http://127.0.0.1:8787/api/documents/${secondDocJson.document.id}/restore`, {
+        method: 'POST',
+        headers: authedHeaders(),
+      }),
+      env,
+    );
+    expect(restoreRes.status).toBe(200);
+
+    const conflictSyncRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/sync/push', {
+        method: 'POST',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          mutations: [
+            {
+              mutationId: 'mut-doc-conflict-1',
+              entityType: 'document',
+              operation: 'upsert',
+              entityId: driveDoc.id,
+              baseVersion: 9999,
+              payload: { title: 'Stale Device Edit' },
+              clientTimestamp: new Date().toISOString(),
+            },
+          ],
+        }),
+      }),
+      env,
+    );
+    const conflictSyncJson = (await conflictSyncRes.json()) as { conflicts: unknown[] };
+    expect(conflictSyncJson.conflicts).toHaveLength(1);
+
+    // Permanent delete without confirm in bulk -> 400; single ?permanent=true -> 200 + tombstone
+    const unconfirmedBulk = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/documents/bulk', {
+        method: 'POST',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          documentIds: [secondDocJson.document.id],
+          action: 'permanent_delete',
+        }),
+      }),
+      env,
+    );
+    expect(unconfirmedBulk.status).toBe(400);
+
+    const permDelRes = await worker.fetch(
+      new Request(`http://127.0.0.1:8787/api/documents/${secondDocJson.document.id}?permanent=true`, {
+        method: 'DELETE',
+        headers: authedHeaders(),
+      }),
+      env,
+    );
+    expect(permDelRes.status).toBe(200);
+
+    const pullRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/sync/pull?since=2020-01-01T00:00:00.000Z', {
+        headers: authedHeaders(),
+      }),
+      env,
+    );
+    const pullJson = (await pullRes.json()) as {
+      tombstones: Array<{ entityId: string }>;
+      documents: unknown[];
+    };
+    expect(pullJson.tombstones.some((t) => t.entityId === secondDocJson.document.id)).toBe(true);
+
+    // 7. Export, Import Preview, Safe Import (skip vs update), and Safe Collection Delete (move_to_root)
+    const expDocsRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/documents/export', { headers: authedHeaders() }),
+      env,
+    );
+    expect(expDocsRes.status).toBe(200);
+    const exported = (await expDocsRes.json()) as {
+      schemaVersion: string;
+      data: { collections: unknown[]; documents: unknown[] };
+    };
+    expect(exported.schemaVersion).toBe('lifehub-documents/v1');
+
+    const previewRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/documents/import/preview', {
+        method: 'POST',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(exported),
+      }),
+      env,
+    );
+    const previewJson = (await previewRes.json()) as {
+      preview: { duplicateDocuments: number };
+    };
+    expect(previewJson.preview.duplicateDocuments).toBeGreaterThanOrEqual(1);
+
+    // Safe delete colChild moves driveDoc safely to root (collection_id = NULL) rather than deleting it
+    const safeDelCol = await worker.fetch(
+      new Request(`http://127.0.0.1:8787/api/document-collections/${colChild.id}`, {
+        method: 'DELETE',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ mode: 'move_to_root' }),
+      }),
+      env,
+    );
+    expect(safeDelCol.status).toBe(200);
+    const survivingDoc = await worker.fetch(
+      new Request(`http://127.0.0.1:8787/api/documents/${driveDoc.id}`, { headers: authedHeaders() }),
+      env,
+    );
+    expect(survivingDoc.status).toBe(200);
+    const survivingJson = (await survivingDoc.json()) as {
+      document: { collectionId: string | null; deletedAt: string | null };
+    };
+    expect(survivingJson.document.collectionId).toBeNull();
+    expect(survivingJson.document.deletedAt).toBeNull();
+
+    // Verify pre-upgrade sentinel rows were untouched by migration 0006
+    const sentinel = await env.DB.prepare('SELECT name FROM applications WHERE id = ?')
+      .bind('sentinel-app1')
+      .first<{ name: string }>();
+    expect(sentinel?.name).toBe('PreUpgradeApp');
   });
 });

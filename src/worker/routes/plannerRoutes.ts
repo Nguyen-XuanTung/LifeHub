@@ -21,6 +21,7 @@ import {
   mapProjectRow,
 } from '../infrastructure/db';
 import { hydrateTasksWithSubtasks } from '../application/taskIntegrationService';
+import { replaceEntityDocumentAssociations } from '../application/documentsService';
 import { errorResponse, jsonResponse } from '../middleware/securityHeaders';
 
 export async function handlePlannerAndAnalyticsRoutes(
@@ -80,6 +81,9 @@ export async function handlePlannerAndAnalyticsRoutes(
     const row = await env.DB.prepare('SELECT * FROM calendar_events WHERE id = ?')
       .bind(id)
       .first<Record<string, unknown>>();
+    if (d.documentIds && d.documentIds.length > 0) {
+      await replaceEntityDocumentAssociations(env.DB, auth.userId, 'event', id, d.documentIds, nowIso);
+    }
     return jsonResponse({ event: row ? mapCalendarEventRow(row) : null }, 201);
   }
 
@@ -174,13 +178,29 @@ export async function handlePlannerAndAnalyticsRoutes(
       const updated = await env.DB.prepare('SELECT * FROM calendar_events WHERE id = ?')
         .bind(eventId)
         .first<Record<string, unknown>>();
+      if (d.documentIds !== undefined) {
+        await replaceEntityDocumentAssociations(
+          env.DB,
+          auth.userId,
+          'event',
+          eventId,
+          d.documentIds,
+          nowIso,
+        );
+      }
       return jsonResponse({ event: updated ? mapCalendarEventRow(updated) : null });
     }
 
     if (request.method === 'DELETE') {
-      await env.DB.prepare('DELETE FROM calendar_events WHERE id = ? AND user_id = ?')
-        .bind(eventId, auth.userId)
-        .run();
+      await env.DB.batch([
+        env.DB.prepare(
+          'DELETE FROM document_associations WHERE user_id = ? AND entity_type = ? AND entity_id = ?',
+        ).bind(auth.userId, 'event', eventId),
+        env.DB.prepare('DELETE FROM calendar_events WHERE id = ? AND user_id = ?').bind(
+          eventId,
+          auth.userId,
+        ),
+      ]);
       return jsonResponse({ ok: true });
     }
   }
@@ -316,6 +336,8 @@ export async function handlePlannerAndAnalyticsRoutes(
       .object({
         appId: z.string().max(64).nullable().optional(),
         taskId: z.string().max(64).nullable().optional(),
+        documentId: z.string().max(64).nullable().optional(),
+        collectionId: z.string().max(64).nullable().optional(),
         mode: z.enum(['pomodoro', 'deep_work', 'short_break', 'long_break', 'custom']).default('pomodoro'),
         plannedMinutes: z.number().int().min(1).max(240).default(25),
         note: z.string().trim().max(200).default(''),
@@ -328,14 +350,16 @@ export async function handlePlannerAndAnalyticsRoutes(
     const id = crypto.randomUUID();
     await env.DB.prepare(
       `INSERT INTO focus_sessions
-       (id, user_id, app_id, task_id, mode, planned_minutes, status, started_at, note, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?)`,
+       (id, user_id, app_id, task_id, document_id, collection_id, mode, planned_minutes, status, started_at, note, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?)`,
     )
       .bind(
         id,
         auth.userId,
         parsed.data.appId ?? null,
         parsed.data.taskId ?? null,
+        parsed.data.documentId ?? null,
+        parsed.data.collectionId ?? null,
         parsed.data.mode,
         parsed.data.plannedMinutes,
         nowIso,

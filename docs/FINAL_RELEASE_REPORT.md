@@ -19,11 +19,12 @@ Chưa gắn nhãn `RELEASE READY` vì còn hai bước nghiệm thu trực tiế
 
 ### LifeHub (`https://lifehub.hanpath.workers.dev/`)
 
-- Đầy đủ các màn hình: `Hôm nay`, `Ứng dụng`, `Công việc và dự án`, `Lịch`, `Thống kê`, `Cài đặt`, `Đăng nhập`, `Trung tâm phát triển` và `/open/reminder/:occurrenceId`, bổ sung đồng bộ chuyển cảnh `lh-fade-in` và phản hồi chạm cảm ứng tôn trọng `prefers-reduced-motion`.
+- Đầy đủ các màn hình: `Hôm nay`, `Ứng dụng`, `Tài liệu`, `Công việc và dự án`, `Lịch`, `Thống kê`, `Cài đặt`, `Đăng nhập`, `Trung tâm phát triển` và `/open/reminder/:occurrenceId`, bổ sung đồng bộ chuyển cảnh `lh-fade-in` và phản hồi chạm cảm ứng tôn trọng `prefers-reduced-motion`.
+- Thư viện tài liệu cá nhân (`/documents`, schema `0006_document_library.sql`): quản lý metadata và đường dẫn 12 loại tài liệu (Google Drive Folder, Docs, Sheets, Slides, Forms, PDF, Notion, GitHub, OneDrive, Dropbox, Figma, Web); phân cấp bộ sưu tập cha/con với breadcrumb và xóa an toàn; liên kết nhanh mở thư mục Google Drive để tải tệp trực tiếp; bộ chọn `IconColorPicker`; ghim tài liệu/bộ sưu tập lên Hôm nay; liên kết với Công việc, Lịch, Nhắc nhở và Đồng hồ tập trung; tìm kiếm `Ctrl+K` và nhập nhanh `N`; đồng bộ ngoại tuyến Dexie v3 + `?since=` / `sync_tombstones`; xuất/nhập JSON và Web Share Target trên Android PWA (trên iOS Safari sử dụng sao chép/dán URL do giới hạn nền tảng).
 - Hệ thống quản lý công việc (`/tasks`): Inbox, Hôm nay, Sắp tới, Quá hạn, Tất cả, Đã hoàn thành, Dự án/Lĩnh vực, Lưu trữ; Danh sách và Kanban; bước nhỏ (subtasks), sắp xếp lại thứ tự, thao tác hàng loạt, liên kết đồng bộ Task/Reminder/Calendar Event.
 - Tự động đối soát danh mục hệ sinh thái idempotent theo phiên bản (`0005_catalog_reconciliation.sql`, `catalog_key`, `catalog_sync_state`): tài khoản cũ và mới đều có sẵn đủ 5 website mà không tạo trùng, bảo toàn mọi chỉnh sửa và tôn trọng thao tác xóa/lưu trữ; hỗ trợ mở trực tiếp trong 1 chạm trên Hôm nay và kéo thả sắp xếp trong Ứng dụng, kèm nút khôi phục mặc định trong Cài đặt.
 - Vòng đời cập nhật PWA theo build ID thực tế (`/version.json`, cache tên theo `lifehub-shell-<buildId>`, `updateViaCache: 'none'`, tự kiểm tra khi mở/resume/online, chống reload loop, không xóa IndexedDB hay PushSubscription) kèm mục Cập nhật ứng dụng trong Cài đặt.
-- Hạ tầng Cloudflare Workers Free + D1 `lifehub-db` (`c31fe445-7f4c-4a3d-a367-83efa4f10a57`), migration `0001` đến `0005`, phương thức đăng nhập cá nhân bằng mã truy cập 192-bit (`ACCESS_KEY_HASH`, không phụ thuộc Google Cloud), Cron Trigger `* * * * *` và security headers đầy đủ trên cả `/api/*` lẫn `public/_headers`.
+- Hạ tầng Cloudflare Workers Free + D1 `lifehub-db` (`c31fe445-7f4c-4a3d-a367-83efa4f10a57`), migration `0001` đến `0006`, phương thức đăng nhập cá nhân bằng mã truy cập 192-bit (`ACCESS_KEY_HASH`, không phụ thuộc Google Cloud), Cron Trigger `* * * * *` và security headers đầy đủ trên cả `/api/*` lẫn `public/_headers`.
 - Telemetry Cron Trigger production thực tế thu qua `npx wrangler tail lifehub --format json`: `cron = "* * * * *"`, `scheduledTime = 1796383856000`, `outcome = "ok"`, `exceptions = []`, `cpuTime = 3 ms`, `wallTime = 435 ms`.
 
 ### HanPath CI Fix (`Nguyen-XuanTung/HanPath`)
@@ -48,7 +49,8 @@ Chưa gắn nhãn `RELEASE READY` vì còn hai bước nghiệm thu trực tiế
 
 ## 4. Tóm tắt kiểm thử
 
-- `npm run lint`, `npm run typecheck`, `npm run test:unit`, `npm run test:integration`, `npm run build`: PASS toàn bộ sau lần chỉnh sửa cuối.
-- `npm run test:e2e`: PASS trên cả 3 project tách riêng (`mobile.spec.ts`, `desktop.spec.ts`, `webkit.spec.ts`) với **0 test bị skip**.
+- `npm run lint`, `npm run typecheck`, `npm run test:unit` (31/31), `npm run test:integration` (11/11), `npm run build`: PASS toàn bộ sau lần chỉnh sửa cuối.
+- `npm run test:e2e`: PASS trên cả 4 project tách riêng (`mobile.spec.ts`, `desktop.spec.ts`, `documents.spec.ts`, `webkit.spec.ts`) với **0 test bị skip**.
+- `npm run test:e2e:upgrade`: PASS trên cả Chromium và WebKit, bảo toàn đồng thời công việc, nhắc nhở, `document_collections` và `documents`.
 - `node scripts/verify-ecosystem-live.mjs`: PASS `20/20` lượt kiểm tra trên cả 6 website production ở desktop (`1280x800`) và mobile (`390x844`), 0 lỗi console, 0 ảnh hỏng, 0 tràn ngang.
 - `npm audit --audit-level=high`: 0 lỗ hổng bảo mật mức cao trở lên.

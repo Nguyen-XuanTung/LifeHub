@@ -6,6 +6,7 @@ import {
   CalendarDays,
   CheckSquare,
   Code2,
+  FileText,
   Grid2X2,
   Home,
   Moon,
@@ -23,9 +24,9 @@ import { QuickCaptureDialog } from './QuickCaptureDialog';
 const MOBILE_NAV = [
   { to: '/', label: 'Hôm nay', icon: Home },
   { to: '/apps', label: 'Ứng dụng', icon: Grid2X2 },
+  { to: '/documents', label: 'Tài liệu', icon: FileText },
   { to: '/tasks', label: 'Công việc', icon: CheckSquare },
   { to: '/calendar', label: 'Lịch', icon: CalendarDays },
-  { to: '/analytics', label: 'Thống kê', icon: BarChart3 },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -54,6 +55,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const desktopNav = [
     ...MOBILE_NAV,
+    { to: '/analytics', label: 'Thống kê', icon: BarChart3 },
     ...(devCenterVisible ? [{ to: '/developer', label: 'Phát triển', icon: Code2 }] : []),
     { to: '/settings', label: 'Cài đặt', icon: Settings },
   ];
@@ -61,6 +63,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pageTitleMap: Record<string, string> = {
     '/': 'Hôm nay',
     '/apps': 'Ứng dụng',
+    '/documents': 'Tài liệu',
     '/tasks': 'Công việc và dự án',
     '/calendar': 'Lịch và mục tiêu',
     '/analytics': 'Thống kê và tập trung',

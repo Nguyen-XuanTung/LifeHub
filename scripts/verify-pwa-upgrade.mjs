@@ -167,6 +167,24 @@ async function runUpgradeForEngine(engineName, browserType) {
           await fetch(`/api/reminders/${encodeURIComponent(r.id)}`, { method: 'DELETE', headers });
         }
       }
+      const docsRes = await fetch('/api/documents');
+      if (docsRes.ok) {
+        const { documents: existingDocs, collections: existingCols } = await docsRes.json();
+        for (const d of existingDocs) {
+          if (String(d.title).startsWith('UpgradeDoc-') || String(d.title).startsWith('OfflineUpgradeDoc-')) {
+            await fetch(`/api/documents/${encodeURIComponent(d.id)}?permanent=true`, { method: 'DELETE', headers });
+          }
+        }
+        for (const c of existingCols) {
+          if (String(c.name).startsWith('UpgradeCol-')) {
+            await fetch(`/api/document-collections/${encodeURIComponent(c.id)}`, {
+              method: 'DELETE',
+              headers,
+              body: JSON.stringify({ mode: 'move_to_root' }),
+            });
+          }
+        }
+      }
 
       const appsRes = await fetch('/api/apps');
       const { apps } = await appsRes.json();
@@ -200,11 +218,34 @@ async function runUpgradeForEngine(engineName, browserType) {
       });
       if (!remCreate.ok) throw new Error(`Create reminder failed: ${remCreate.status}`);
 
+      const colTitle = `UpgradeCol-${engine}`;
+      const colCreate = await fetch('/api/document-collections', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name: colTitle, iconValue: 'Folder', color: '#315C49' }),
+      });
+      if (!colCreate.ok) throw new Error(`Create collection failed: ${colCreate.status}`);
+      const { collection: createdCol } = await colCreate.json();
+
+      const docTitle = `UpgradeDoc-${engine}`;
+      const docCreate = await fetch('/api/documents', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          title: docTitle,
+          url: `https://drive.google.com/drive/folders/upgrade_${engine}`,
+          collectionId: createdCol.id,
+        }),
+      });
+      if (!docCreate.ok) throw new Error(`Create doc failed: ${docCreate.status}`);
+
       return {
         appCount: apps.length,
         expectedFirstAppId: reversedIds[0],
         taskTitle,
         remTitle,
+        colTitle,
+        docTitle,
       };
     }, engineName);
 
@@ -275,10 +316,14 @@ async function runUpgradeForEngine(engineName, browserType) {
       const appsRes = await fetch('/api/apps');
       const tasksRes = await fetch('/api/tasks');
       const remsRes = await fetch('/api/reminders');
+      const docsRes = await fetch('/api/documents');
 
       const apps = ((await appsRes.json()).apps) ?? [];
       const tasks = ((await tasksRes.json()).tasks) ?? [];
       const reminders = ((await remsRes.json()).reminders) ?? [];
+      const docsPayload = await docsRes.json();
+      const docs = docsPayload.documents ?? [];
+      const docCols = docsPayload.collections ?? [];
 
       const catalogKeys = apps.map((a) => a.catalogKey).filter(Boolean);
       const uniqueCatalogKeys = new Set(catalogKeys);
@@ -293,6 +338,8 @@ async function runUpgradeForEngine(engineName, browserType) {
         hasTask: tasks.some((t) => t.title === expected.taskTitle),
         hasOfflineTask: tasks.some((t) => t.title === expected.offlineTitle),
         hasReminder: reminders.some((r) => r.title === expected.remTitle),
+        hasCollection: docCols.some((c) => c.name === expected.colTitle),
+        hasDocument: docs.some((d) => d.title === expected.docTitle),
         swSupported: 'serviceWorker' in navigator,
         hasSwController: Boolean(navigator.serviceWorker?.controller),
       };
@@ -300,6 +347,8 @@ async function runUpgradeForEngine(engineName, browserType) {
       taskTitle: setupResult.taskTitle,
       offlineTitle,
       remTitle: setupResult.remTitle,
+      colTitle: setupResult.colTitle,
+      docTitle: setupResult.docTitle,
     });
 
     console.log(`[${engineName}] Post-upgrade verification:`, JSON.stringify(postUpgrade, null, 2));
@@ -312,6 +361,8 @@ async function runUpgradeForEngine(engineName, browserType) {
     if (!postUpgrade.hasTask) throw new Error(`[${engineName}] Task lost after upgrade!`);
     if (!postUpgrade.hasOfflineTask) throw new Error(`[${engineName}] Offline-created task lost after upgrade!`);
     if (!postUpgrade.hasReminder) throw new Error(`[${engineName}] Reminder lost after upgrade!`);
+    if (!postUpgrade.hasCollection) throw new Error(`[${engineName}] Document collection lost after upgrade!`);
+    if (!postUpgrade.hasDocument) throw new Error(`[${engineName}] Document lost after upgrade!`);
     if (!postUpgrade.hasHandoff) throw new Error(`[${engineName}] Notification handoff cache lost after upgrade!`);
     if (postUpgrade.cacheKeys.includes(`lifehub-shell-${VERSION_A}`)) {
       throw new Error(`[${engineName}] Stale Version A cache was not evicted!`);

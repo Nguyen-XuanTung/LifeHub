@@ -9,6 +9,7 @@ import type { AuthenticatedContext, Env } from '../env';
 import {
   getOrCreateUserSettings,
   mapApplicationRow,
+  mapDocumentRow,
   mapOccurrenceRow,
   mapPushSubscriptionSummary,
   mapReminderRow,
@@ -108,8 +109,8 @@ export async function handleRemindersAndPushRoutes(
 
     await env.DB.prepare(
       `INSERT INTO reminders
-       (id, user_id, app_id, shortcut_id, goal_id, title, body, schedule_kind, local_time, timezone, weekdays_json, interval_days, month_day, start_date, end_date, deadline_utc, inactivity_hours, priority, bypass_quiet_hours, is_enabled, status, next_run_utc, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, user_id, app_id, shortcut_id, goal_id, document_id, title, body, schedule_kind, local_time, timezone, weekdays_json, interval_days, month_day, start_date, end_date, deadline_utc, inactivity_hours, priority, bypass_quiet_hours, is_enabled, status, next_run_utc, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         reminderId,
@@ -117,6 +118,7 @@ export async function handleRemindersAndPushRoutes(
         d.appId ?? null,
         d.shortcutId ?? null,
         d.goalId ?? null,
+        d.documentId ?? null,
         d.title,
         d.body,
         d.scheduleKind,
@@ -172,6 +174,7 @@ export async function handleRemindersAndPushRoutes(
         appId: d.appId !== undefined ? d.appId : cur.appId,
         shortcutId: d.shortcutId !== undefined ? d.shortcutId : cur.shortcutId,
         goalId: d.goalId !== undefined ? d.goalId : cur.goalId,
+        documentId: d.documentId !== undefined ? d.documentId : (cur.documentId ?? null),
         title: d.title ?? cur.title,
         body: d.body ?? cur.body,
         scheduleKind: d.scheduleKind ?? cur.scheduleKind,
@@ -208,7 +211,7 @@ export async function handleRemindersAndPushRoutes(
 
       await env.DB.prepare(
         `UPDATE reminders SET
-           app_id = ?, shortcut_id = ?, goal_id = ?, title = ?, body = ?,
+           app_id = ?, shortcut_id = ?, goal_id = ?, document_id = ?, title = ?, body = ?,
            schedule_kind = ?, local_time = ?, timezone = ?, weekdays_json = ?,
            interval_days = ?, month_day = ?, start_date = ?, end_date = ?,
            deadline_utc = ?, inactivity_hours = ?, priority = ?, bypass_quiet_hours = ?,
@@ -220,6 +223,7 @@ export async function handleRemindersAndPushRoutes(
           merged.appId,
           merged.shortcutId,
           merged.goalId,
+          merged.documentId,
           merged.title,
           merged.body,
           merged.scheduleKind,
@@ -391,7 +395,17 @@ export async function handleRemindersAndPushRoutes(
 
     const task = reminder?.taskId ? await loadTaskWithSubtasks(env.DB, auth.userId, reminder.taskId) : null;
 
-    return jsonResponse({ occurrence: occ, reminder, app, shortcut, task });
+    let document = null;
+    if (reminder?.documentId) {
+      const docRow = await env.DB.prepare(
+        'SELECT * FROM documents WHERE id = ? AND user_id = ? AND deleted_at IS NULL',
+      )
+        .bind(reminder.documentId, auth.userId)
+        .first<Record<string, unknown>>();
+      if (docRow) document = mapDocumentRow(docRow);
+    }
+
+    return jsonResponse({ occurrence: occ, reminder, app, shortcut, task, document });
   }
 
   // Web Push public VAPID key

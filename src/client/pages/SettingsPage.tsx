@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  BarChart3,
   Bell,
   Code2,
   Download,
+  FileText,
   KeyRound,
   LogOut,
   RefreshCw,
@@ -14,6 +16,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type { IntegrationConfig, PushSubscriptionSummary, ThemeMode } from '@shared/domain/types';
+import { DocumentImportModal } from '../components/DocumentImportModal';
 import { useAppState } from '../context/AppStateContext';
 import { ApiError, apiFetch } from '../lib/apiClient';
 import { detectPwaCapabilities, subscribePushFromUserGesture } from '../lib/pwa';
@@ -64,6 +67,7 @@ export function SettingsPage() {
 
   const [pairCode, setPairCode] = useState<{ code: string; expiresAt: string } | null>(null);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
+  const [docImportOpen, setDocImportOpen] = useState(false);
   const [restoreCatalogMessage, setRestoreCatalogMessage] = useState<string | null>(null);
   const [restoringCatalog, setRestoringCatalog] = useState(false);
   const [integrationAppId, setIntegrationAppId] = useState('');
@@ -475,10 +479,16 @@ export function SettingsPage() {
               />
               <span>Hiển thị Trung tâm phát triển (Developer Center)</span>
             </label>
-            <Link to="/developer" className="lh-btn-secondary min-h-[38px] px-3 text-xs no-underline">
-              <Code2 size={14} aria-hidden="true" />
-              <span>Mở Developer Center</span>
-            </Link>
+            <div className="flex flex-wrap gap-2">
+              <Link to="/analytics" className="lh-btn-secondary min-h-[38px] px-3 text-xs no-underline">
+                <BarChart3 size={14} aria-hidden="true" />
+                <span>Tập trung và Thống kê</span>
+              </Link>
+              <Link to="/developer" className="lh-btn-secondary min-h-[38px] px-3 text-xs no-underline">
+                <Code2 size={14} aria-hidden="true" />
+                <span>Mở Developer Center</span>
+              </Link>
+            </div>
           </div>
         </section>
       ) : null}
@@ -651,7 +661,7 @@ export function SettingsPage() {
             Sao lưu và khôi phục dữ liệu
           </h2>
           <p className="text-xs text-[var(--muted)]">
-            Xuất toàn bộ ứng dụng, shortcut, lịch nhắc, sự kiện và mục tiêu ra tệp JSON chuẩn lifehub-backup/v1 hoặc khôi phục lại các website mặc định đã xóa.
+            Xuất toàn bộ ứng dụng, tài liệu, bộ sưu tập, shortcut, lịch nhắc, sự kiện và mục tiêu ra tệp JSON chuẩn lifehub-backup/v1 hoặc khôi phục lại các website mặc định đã xóa.
           </p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="lh-btn-secondary" onClick={() => void handleExportBackup()}>
@@ -663,6 +673,15 @@ export function SettingsPage() {
               <span>Khôi phục từ JSON</span>
               <input type="file" accept="application/json" className="hidden" onChange={(e) => void handleImportBackup(e)} />
             </label>
+            <button
+              type="button"
+              className="lh-btn-secondary"
+              disabled={!isOnline}
+              onClick={() => setDocImportOpen(true)}
+            >
+              <FileText size={15} aria-hidden="true" />
+              <span>Nhập metadata Tài liệu</span>
+            </button>
             <button
               type="button"
               className="lh-btn-secondary"
@@ -730,6 +749,11 @@ export function SettingsPage() {
           ) : null}
         </section>
       </div>
+      <DocumentImportModal
+        open={docImportOpen}
+        onOpenChange={setDocImportOpen}
+        onImported={(msg) => setBackupMessage(msg)}
+      />
     </div>
   );
 }

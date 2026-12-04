@@ -20,7 +20,7 @@ test.describe('LifeHub WebKit iOS Engine Smoke Check', () => {
     await page.getByRole('button', { name: /Đăng nhập phiên phát triển/i }).click();
     await expect(page).toHaveURL(/\/$/);
 
-    for (const route of ['/', '/apps', '/tasks', '/calendar', '/analytics', '/settings']) {
+    for (const route of ['/', '/apps', '/documents', '/tasks', '/calendar', '/analytics', '/settings']) {
       await page.goto(route);
       await page.waitForLoadState('networkidle');
       const overflow = await page.evaluate(

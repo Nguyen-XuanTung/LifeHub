@@ -6,6 +6,7 @@ import {
   Check,
   Clock,
   ExternalLink,
+  FileText,
   Layers,
   MoreHorizontal,
   Plus,
@@ -14,11 +15,12 @@ import {
   Target,
   Timer,
 } from 'lucide-react';
+import { DOCUMENT_TYPE_META } from '@shared/domain/documents';
 import { isTaskOverdue } from '@shared/domain/analytics';
 import { formatCivilDate, getLocalParts } from '@shared/domain/recurrence';
 import type { Application, Reminder } from '@shared/domain/types';
 import { isValidSafeWebUrl } from '@shared/domain/validation';
-import { AppIcon } from '../components/AppIcon';
+import { AppIcon, GlyphIcon } from '../components/AppIcon';
 import { ShortcutPickerDialog, launchAppUrl } from '../components/AppLauncherModal';
 import { ModalDialog } from '../components/ModalDialog';
 import { useAppState } from '../context/AppStateContext';
@@ -60,14 +62,18 @@ export function TodayPage() {
     events,
     goals,
     tasks,
+    documentCollections,
+    documents,
     settings,
     refreshAll,
     createTask,
     toggleTaskComplete,
+    openDocument,
   } = useAppState();
   const tz = settings?.timezone ?? 'Asia/Ho_Chi_Minh';
   const widgets = settings?.todayWidgets ?? {
     pinnedApps: true,
+    pinnedDocuments: true,
     todayTasks: true,
     reminders: true,
     upcomingEvents: true,
@@ -76,6 +82,7 @@ export function TodayPage() {
     focusQuickStart: true,
   };
   const showTodayTasks = widgets.todayTasks !== false;
+  const showPinnedDocuments = widgets.pinnedDocuments !== false;
   const [inlineTaskTitle, setInlineTaskTitle] = useState('');
 
   const [selectedApp, setSelectedApp] = useState<Application | null>(null);
@@ -107,6 +114,21 @@ export function TodayPage() {
   const pinnedApps = useMemo(
     () => apps.filter((a) => a.isPinned && !a.isArchived && !a.isHidden),
     [apps],
+  );
+
+  const pinnedCollections = useMemo(
+    () => documentCollections.filter((c) => c.isPinned && !c.deletedAt),
+    [documentCollections],
+  );
+
+  const pinnedDocuments = useMemo(
+    () => documents.filter((d) => d.isPinned && !d.isArchived && !d.deletedAt),
+    [documents],
+  );
+
+  const activeDocMap = useMemo(
+    () => new Map(documents.filter((d) => !d.deletedAt).map((d) => [d.id, d])),
+    [documents],
   );
 
   const recentApps = useMemo(
@@ -271,6 +293,10 @@ export function TodayPage() {
           <Timer size={15} aria-hidden="true" />
           <span>Bắt đầu tập trung</span>
         </Link>
+        <Link to="/documents" className="lh-btn-secondary no-underline text-xs sm:text-sm">
+          <FileText size={15} aria-hidden="true" />
+          <span>Tài liệu</span>
+        </Link>
         <Link to="/apps" className="lh-btn-secondary no-underline text-xs sm:text-sm">
           <Layers size={15} aria-hidden="true" />
           <span>Quản lý ứng dụng</span>
@@ -341,6 +367,72 @@ export function TodayPage() {
                   </div>
                 );
               })}
+            </div>
+          )}
+        </section>
+      ) : null}
+
+      {/* Pinned Documents & Collections */}
+      {showPinnedDocuments ? (
+        <section aria-labelledby="pinned-docs-heading">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 id="pinned-docs-heading" className="text-base font-semibold">
+              Tài liệu và bộ sưu tập đã ghim
+            </h2>
+            <Link to="/documents" className="text-xs font-medium text-[var(--primary)] no-underline hover:underline">
+              Mở Tài liệu ({documents.filter((d) => !d.deletedAt && !d.isArchived).length})
+            </Link>
+          </div>
+
+          {pinnedCollections.length === 0 && pinnedDocuments.length === 0 ? (
+            <div className="lh-surface-subtle p-4 text-sm text-[var(--muted)]">
+              Chưa ghim tài liệu hay bộ sưu tập nào. Bạn có thể ghim tài liệu thường dùng trong mục Tài liệu để mở trong 1 lần chạm.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {pinnedCollections.map((col) => (
+                <Link
+                  key={col.id}
+                  to={`/documents?collectionId=${encodeURIComponent(col.id)}`}
+                  className="lh-card lh-card-hover flex min-h-[68px] items-center gap-3 p-3.5 no-underline transition-colors hover:border-[var(--primary)]"
+                >
+                  <span
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white"
+                    style={{ backgroundColor: col.color }}
+                    aria-hidden="true"
+                  >
+                    <GlyphIcon name={col.iconValue} size={18} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-semibold text-[var(--text)]">{col.name}</div>
+                    <div className="truncate text-xs text-[var(--muted)]">Bộ sưu tập tài liệu</div>
+                  </div>
+                </Link>
+              ))}
+
+              {pinnedDocuments.map((doc) => (
+                <button
+                  key={doc.id}
+                  type="button"
+                  onClick={() => openDocument(doc)}
+                  className="lh-card lh-card-hover flex min-h-[68px] items-center gap-3 p-3.5 text-left transition-colors hover:border-[var(--primary)]"
+                >
+                  <span
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white"
+                    style={{ backgroundColor: doc.color }}
+                    aria-hidden="true"
+                  >
+                    <GlyphIcon name={doc.iconValue} size={18} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-semibold text-[var(--text)]">{doc.title}</div>
+                    <div className="truncate text-xs text-[var(--muted)]">
+                      {DOCUMENT_TYPE_META[doc.docType].shortLabel}
+                    </div>
+                  </div>
+                  <ExternalLink size={14} className="shrink-0 text-[var(--muted)]" aria-hidden="true" />
+                </button>
+              ))}
             </div>
           )}
         </section>
@@ -446,6 +538,7 @@ export function TodayPage() {
               <ul className="divide-y divide-[var(--border)]">
                 {dueOrUpcomingReminders.map((rem) => {
                   const linkedApp = rem.appId ? apps.find((a) => a.id === rem.appId) : null;
+                  const linkedDoc = rem.documentId ? (activeDocMap.get(rem.documentId) ?? null) : null;
                   const canOpen = Boolean(linkedApp?.url && isValidSafeWebUrl(linkedApp.url, true));
                   return (
                     <li key={rem.id} className="py-3 first:pt-0 last:pb-0">
@@ -465,6 +558,16 @@ export function TodayPage() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5">
+                          {linkedDoc ? (
+                            <button
+                              type="button"
+                              className="lh-btn-secondary min-h-[38px] px-2.5 text-xs"
+                              onClick={() => openDocument(linkedDoc)}
+                            >
+                              <FileText size={13} aria-hidden="true" />
+                              <span>Mở tài liệu</span>
+                            </button>
+                          ) : null}
                           {canOpen && linkedApp ? (
                             <button
                               type="button"
@@ -638,6 +741,7 @@ export function TodayPage() {
           {(
             [
               ['pinnedApps', 'Ứng dụng đã ghim'],
+              ['pinnedDocuments', 'Tài liệu và bộ sưu tập đã ghim'],
               ['todayTasks', 'Việc hôm nay và quá hạn'],
               ['reminders', 'Nhắc nhở sắp tới'],
               ['goals', 'Mục tiêu học tập'],

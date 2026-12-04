@@ -44,3 +44,12 @@
 - Nhấn `Ctrl+K` (hoặc `Cmd+K` trên macOS) hay biểu tượng kính lúp ở đầu trang để tìm và mở nhanh ứng dụng, công việc, dự án, nhắc nhở hoặc sự kiện.
 - Trong chi tiết công việc, bạn có thể thêm các bước nhỏ (subtasks), bật đồng bộ nhắc nhở Web Push hoặc đưa lên lịch. Khi hoàn thành công việc không lặp, nhắc nhở liên kết tự động tắt để tránh làm phiền.
 - Chuyển sang tab **Dự án** và nhấn **Khởi tạo mẫu dự án** để tạo nhanh các lĩnh vực và dự án học tập gợi ý.
+
+## 8. Thư viện tài liệu cá nhân (Google Drive, PDF, Notion, Web)
+
+1. Mở màn hình **Tài liệu** (`/documents`) trên thanh điều hướng dưới hoặc thanh bên trái.
+2. Nhấn **Tạo bộ sưu tập** để tổ chức thư mục cha/con (ví dụ: *Đại học > Kiến trúc phần mềm*), chọn biểu tượng và màu sắc qua **Chọn biểu tượng và màu** và ghim lên màn hình **Hôm nay** nếu cần truy cập hằng ngày.
+3. Nhấn **Thêm tài liệu**, dán liên kết Google Drive, Google Docs/Sheets/Slides/Forms, PDF, Notion, GitHub, OneDrive, Dropbox, Figma hoặc web. Hệ thống tự nhận diện loại tài liệu, gợi ý tên và cảnh báo nếu đường dẫn chuẩn hóa đã tồn tại.
+4. Chạm trực tiếp vào tiêu đề hoặc nút **Mở** để mở tài liệu chỉ với 1 thao tác; nút **Tải lên Drive** mở thẳng thư mục Google Drive đích để tải tệp mới từ điện thoại hoặc máy tính (không sao chép hay lưu tệp nhị phân trong LifeHub).
+5. Bạn có thể chuyển đổi giữa chế độ **Lưới**, **Danh sách**, **Thu gọn**, nhấn `/` để tìm nhanh, sắp xếp lại thứ tự, đưa tài liệu vào **Thùng rác** hoặc dùng **Xuất JSON** / **Nhập JSON** để chuyển danh mục tài liệu riêng.
+6. Tài liệu có thể gắn trực tiếp vào Công việc, Sự kiện lịch, Nhắc nhở Web Push (nút mở tài liệu ngay trên màn hình nhắc nhở) và Đồng hồ tập trung; khi bấm **+** (hoặc phím `N`), bạn có thể chuyển sang tab **Tài liệu** để lưu liên kết ngay lập tức.

@@ -5,12 +5,15 @@ import {
   Calendar,
   CheckSquare,
   ExternalLink,
+  FileText,
+  Folder,
   FolderKanban,
   Grid2x2,
   Plus,
   Search,
   X,
 } from 'lucide-react';
+import { DOCUMENT_TYPE_META } from '@shared/domain/documents';
 import { isValidSafeWebUrl } from '@shared/domain/validation';
 import { useAppState } from '../context/AppStateContext';
 import { apiFetch } from '../lib/apiClient';
@@ -35,6 +38,9 @@ export function CommandPalette() {
     projects,
     reminders,
     events,
+    documents,
+    documentCollections,
+    openDocument,
   } = useAppState();
   const navigate = useNavigate();
 
@@ -59,6 +65,30 @@ export function CommandPalette() {
         onSelect: () => {
           closePalette();
           setQuickCaptureOpen(true);
+        },
+      },
+      {
+        id: 'action-add-doc',
+        kindLabel: 'Thao tác',
+        title: 'Thêm tài liệu mới',
+        subtitle: 'Lưu link Google Drive, Docs, PDF hoặc Notion vào Tài liệu',
+        keywords: 'them tai lieu document drive pdf notion link',
+        icon: FileText,
+        onSelect: () => {
+          closePalette();
+          navigate('/documents?new=1');
+        },
+      },
+      {
+        id: 'nav-documents',
+        kindLabel: 'Màn hình',
+        title: 'Đi tới Tài liệu cá nhân',
+        subtitle: 'Quản lý tài liệu, bộ sưu tập và đường dẫn Google Drive',
+        keywords: 'tai lieu documents drive thu muc bo suu tap',
+        icon: Folder,
+        onSelect: () => {
+          closePalette();
+          navigate('/documents');
         },
       },
       {
@@ -108,6 +138,36 @@ export function CommandPalette() {
           } else {
             navigate('/apps');
           }
+        },
+      });
+    }
+
+    for (const col of documentCollections.filter((c) => !c.deletedAt)) {
+      result.push({
+        id: `doc-col-${col.id}`,
+        kindLabel: 'Bộ sưu tập',
+        title: col.name,
+        subtitle: col.description || 'Bộ sưu tập tài liệu',
+        keywords: `${col.name} ${col.description} bo suu tap tai lieu`.toLowerCase(),
+        icon: Folder,
+        onSelect: () => {
+          closePalette();
+          navigate(`/documents?collectionId=${encodeURIComponent(col.id)}`);
+        },
+      });
+    }
+
+    for (const doc of documents.filter((d) => !d.deletedAt && !d.isArchived).slice(0, 60)) {
+      result.push({
+        id: `doc-${doc.id}`,
+        kindLabel: DOCUMENT_TYPE_META[doc.docType].shortLabel,
+        title: doc.title,
+        subtitle: doc.description || doc.notes || DOCUMENT_TYPE_META[doc.docType].label,
+        keywords: `${doc.title} ${doc.description} ${doc.notes} ${doc.tags.join(' ')} ${DOCUMENT_TYPE_META[doc.docType].label}`.toLowerCase(),
+        icon: FileText,
+        onSelect: () => {
+          closePalette();
+          openDocument(doc);
         },
       });
     }
@@ -173,7 +233,7 @@ export function CommandPalette() {
     }
 
     return result;
-  }, [apps, closePalette, events, navigate, projects, reminders, setQuickCaptureOpen, tasks]);
+  }, [apps, closePalette, documentCollections, documents, events, navigate, openDocument, projects, reminders, setQuickCaptureOpen, tasks]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -230,7 +290,7 @@ export function CommandPalette() {
             type="text"
             autoFocus
             className="w-full bg-transparent text-sm text-[var(--text)] outline-none placeholder:text-[var(--muted)]"
-            placeholder="Tìm ứng dụng, công việc, dự án, nhắc nhở hoặc thao tác..."
+            placeholder="Tìm ứng dụng, tài liệu, bộ sưu tập, công việc hoặc nhắc nhở..."
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);

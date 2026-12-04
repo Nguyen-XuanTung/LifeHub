@@ -4,6 +4,7 @@ import { authenticateRequest, verifyCsrfAndOrigin } from './middleware/auth';
 import { applySecurityHeaders, errorResponse, jsonResponse } from './middleware/securityHeaders';
 import { handleAppsRoutes } from './routes/appsRoutes';
 import { handleProtectedAuthRoutes, handlePublicAuthRoutes } from './routes/authRoutes';
+import { handleDocumentsRoutes } from './routes/documentsRoutes';
 import { handlePlannerAndAnalyticsRoutes } from './routes/plannerRoutes';
 import { handleRemindersAndPushRoutes } from './routes/remindersRoutes';
 import { handleTasksRoutes } from './routes/tasksRoutes';
@@ -45,6 +46,9 @@ async function routeApiRequest(request: Request, url: URL, env: Env): Promise<Re
 
   const appsRes = await handleAppsRoutes(request, url, env, auth);
   if (appsRes) return appsRes;
+
+  const documentsRes = await handleDocumentsRoutes(request, url, env, auth);
+  if (documentsRes) return documentsRes;
 
   const remindersRes = await handleRemindersAndPushRoutes(request, url, env, auth);
   if (remindersRes) return remindersRes;

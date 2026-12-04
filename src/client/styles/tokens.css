@@ -240,4 +240,29 @@ body {
   .lh-check-pop:active {
     transform: scale(0.92);
   }
+
+  .lh-fav-pop {
+    transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms ease;
+  }
+
+  .lh-fav-pop:active {
+    transform: scale(0.86);
+  }
+
+  .lh-view-transition {
+    animation: lhFadeSlideUp 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  @keyframes lhSyncPulse {
+    0%, 100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.45;
+    }
+  }
+
+  .lh-sync-pulse {
+    animation: lhSyncPulse 1.4s ease-in-out infinite;
+  }
 }

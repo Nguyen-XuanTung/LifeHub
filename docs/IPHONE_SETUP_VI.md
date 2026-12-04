@@ -48,7 +48,9 @@ iOS không cho phép JavaScript chạy nền liên tục trong PWA, nên bản c
 
 - Nút **Bật thông báo** bị vô hiệu hóa hoặc báo không hỗ trợ: kiểm tra xem bạn đã mở LifeHub từ biểu tượng Màn hình chính hay đang mở nhầm trong tab Safari.
 - Quyền hiển thị là `denied`: vào **Cài đặt** của iOS, chọn **Thông báo**, tìm **LifeHub** và bật **Cho phép thông báo**, sau đó quay lại ứng dụng tải lại trang.
-- Chạm thông báo không nhảy thẳng sang website ngoài: đây là giới hạn bảo mật của WebKit đối với `clients.openWindow` khác origin; LifeHub sẽ mở màn hình trung gian hiển thị nút **Mở [Tên ứng dụng]** để bạn chạm tiếp một lần.
+- Chạm thông báo không nhảy thẳng sang website ngoài: đây là giới hạn bảo mật của WebKit đối với `clients.openWindow` khác origin; LifeHub sẽ mở màn hình trung gian hiển thị nút **Mở [Tên ứng dụng]** hoặc **Mở [Tên tài liệu]** (nếu nhắc nhở gắn tài liệu) để bạn chạm tiếp một lần.
+- Lưu nhanh liên kết trên điện thoại: trình duyệt Chrome/Edge trên Android hỗ trợ chia sẻ thẳng URL vào LifeHub qua Web Share Target khi đã cài PWA; iOS Safari hiện chưa hỗ trợ Web Share Target cho PWA nên trên iPhone bạn sao chép URL và dán vào nút **+** > **Tài liệu** hoặc màn hình **Tài liệu**.
+- Quyền Google Drive: liên kết Google Drive mở trực tiếp trong ứng dụng Google Drive hoặc Safari trên thiết bị đang đăng nhập Google của bạn; khi đang ngoại tuyến, bạn vẫn xem và chỉnh sửa được metadata/ghi chú tài liệu nhưng cần Internet để mở tệp trên Drive.
 
 ## 7. Danh sách nghiệm thu trên iPhone thật
 

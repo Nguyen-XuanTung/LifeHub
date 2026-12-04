@@ -33,6 +33,7 @@ export type ActivitySourceType =
   | 'reminder_action'
   | 'goal_checkin'
   | 'task_action'
+  | 'document_open'
   | 'external_integration';
 
 export interface Category {
@@ -113,6 +114,7 @@ export interface Reminder {
   shortcutId: string | null;
   goalId: string | null;
   taskId?: string | null;
+  documentId?: string | null;
   title: string;
   body: string;
   scheduleKind: ScheduleKind;
@@ -175,6 +177,8 @@ export interface FocusSession {
   userId: string;
   appId: string | null;
   taskId?: string | null;
+  documentId?: string | null;
+  collectionId?: string | null;
   mode: 'pomodoro' | 'deep_work' | 'short_break' | 'long_break' | 'custom';
   plannedMinutes: number;
   actualSeconds: number;
@@ -200,6 +204,7 @@ export interface ActivityEvent {
 
 export interface TodayWidgetsConfig {
   pinnedApps: boolean;
+  pinnedDocuments?: boolean;
   todayTasks: boolean;
   reminders: boolean;
   upcomingEvents: boolean;
@@ -213,6 +218,7 @@ export interface Area {
   userId: string;
   name: string;
   description: string;
+  iconValue?: string;
   color: string;
   sortOrder: number;
   isArchived: boolean;
@@ -231,6 +237,7 @@ export interface Project {
   goalSummary: string;
   deadlineUtc: string | null;
   status: 'active' | 'completed' | 'archived';
+  iconValue?: string;
   color: string;
   sortOrder: number;
   version: number;
@@ -318,6 +325,80 @@ export interface IntegrationConfig {
   updatedAt: string;
 }
 
+export type DocumentType =
+  | 'gdrive_folder'
+  | 'gdrive_file'
+  | 'gdocs'
+  | 'gsheets'
+  | 'gslides'
+  | 'gforms'
+  | 'pdf'
+  | 'onedrive'
+  | 'dropbox'
+  | 'notion'
+  | 'github'
+  | 'link';
+
+export interface DocumentCollection {
+  id: string;
+  userId: string;
+  parentId: string | null;
+  name: string;
+  description: string;
+  iconValue: string;
+  color: string;
+  sortOrder: number;
+  isPinned: boolean;
+  deletedAt: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DocumentItem {
+  id: string;
+  userId: string;
+  collectionId: string | null;
+  title: string;
+  url: string;
+  normalizedUrl: string;
+  docType: DocumentType;
+  description: string;
+  notes: string;
+  iconValue: string;
+  color: string;
+  tags: string[];
+  sortOrder: number;
+  isFavorite: boolean;
+  isPinned: boolean;
+  isArchived: boolean;
+  lastOpenedAt: string | null;
+  openCount: number;
+  deletedAt: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type DocumentAssociationEntityType = 'task' | 'event' | 'reminder' | 'focus_session';
+
+export interface DocumentAssociation {
+  id: string;
+  userId: string;
+  documentId: string;
+  entityType: DocumentAssociationEntityType;
+  entityId: string;
+  createdAt: string;
+}
+
+export interface SyncTombstone {
+  id: string;
+  userId: string;
+  entityType: string;
+  entityId: string;
+  deletedAt: string;
+}
+
 export interface SyncMutation {
   mutationId: string;
   entityType:
@@ -330,7 +411,10 @@ export interface SyncMutation {
     | 'area'
     | 'project'
     | 'task'
-    | 'subtask';
+    | 'subtask'
+    | 'document'
+    | 'document_collection'
+    | 'document_association';
   operation: 'upsert' | 'delete';
   entityId: string;
   baseVersion: number | null;

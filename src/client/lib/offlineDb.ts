@@ -5,6 +5,9 @@ import type {
   Area,
   CalendarEvent,
   Category,
+  DocumentAssociation,
+  DocumentCollection,
+  DocumentItem,
   FocusSession,
   Goal,
   Project,
@@ -34,6 +37,9 @@ class LifeHubOfflineDb extends Dexie {
   areas!: Table<Area, string>;
   projects!: Table<Project, string>;
   tasks!: Table<Task, string>;
+  documentCollections!: Table<DocumentCollection, string>;
+  documents!: Table<DocumentItem, string>;
+  documentAssociations!: Table<DocumentAssociation, string>;
   settings!: Table<UserSettings, string>;
   outbox!: Table<OutboxMutation, number>;
   meta!: Table<SnapshotMeta, string>;
@@ -67,6 +73,24 @@ class LifeHubOfflineDb extends Dexie {
       outbox: '++id, mutationId, entityType, entityId',
       meta: 'key',
     });
+    this.version(3).stores({
+      categories: 'id, slug, sortOrder',
+      applications: 'id, categoryId, sortOrder, isPinned, isArchived',
+      shortcuts: 'id, appId, sortOrder',
+      reminders: 'id, appId, status, nextRunUtc',
+      calendarEvents: 'id, startUtc, status',
+      goals: 'id, isActive',
+      focusSessions: 'id, status, startedAt',
+      areas: 'id, sortOrder, isArchived',
+      projects: 'id, areaId, appId, status, sortOrder',
+      tasks: 'id, projectId, areaId, appId, status, priority, dueDate, sortOrder',
+      documentCollections: 'id, parentId, sortOrder, deletedAt',
+      documents: 'id, collectionId, normalizedUrl, docType, sortOrder, isPinned, isFavorite, isArchived, deletedAt',
+      documentAssociations: 'id, documentId, entityType, entityId',
+      settings: 'userId',
+      outbox: '++id, mutationId, entityType, entityId',
+      meta: 'key',
+    });
   }
 }
 
@@ -82,6 +106,9 @@ export async function saveOfflineSnapshot(snapshot: {
   areas?: Area[];
   projects?: Project[];
   tasks?: Task[];
+  documentCollections?: DocumentCollection[];
+  documents?: DocumentItem[];
+  documentAssociations?: DocumentAssociation[];
   settings: UserSettings;
 }): Promise<void> {
   await offlineDb.transaction(
@@ -96,6 +123,9 @@ export async function saveOfflineSnapshot(snapshot: {
       offlineDb.areas,
       offlineDb.projects,
       offlineDb.tasks,
+      offlineDb.documentCollections,
+      offlineDb.documents,
+      offlineDb.documentAssociations,
       offlineDb.settings,
       offlineDb.meta,
     ],
@@ -110,6 +140,9 @@ export async function saveOfflineSnapshot(snapshot: {
         offlineDb.areas.clear(),
         offlineDb.projects.clear(),
         offlineDb.tasks.clear(),
+        offlineDb.documentCollections.clear(),
+        offlineDb.documents.clear(),
+        offlineDb.documentAssociations.clear(),
         offlineDb.settings.clear(),
       ]);
 
@@ -122,6 +155,13 @@ export async function saveOfflineSnapshot(snapshot: {
       if (snapshot.areas?.length) await offlineDb.areas.bulkPut(snapshot.areas);
       if (snapshot.projects?.length) await offlineDb.projects.bulkPut(snapshot.projects);
       if (snapshot.tasks?.length) await offlineDb.tasks.bulkPut(snapshot.tasks);
+      if (snapshot.documentCollections?.length) {
+        await offlineDb.documentCollections.bulkPut(snapshot.documentCollections);
+      }
+      if (snapshot.documents?.length) await offlineDb.documents.bulkPut(snapshot.documents);
+      if (snapshot.documentAssociations?.length) {
+        await offlineDb.documentAssociations.bulkPut(snapshot.documentAssociations);
+      }
       await offlineDb.settings.put(snapshot.settings);
       await offlineDb.meta.put({ key: 'lastSyncedAt', value: new Date().toISOString() });
     },
@@ -138,6 +178,9 @@ export async function loadOfflineSnapshot(): Promise<{
   areas: Area[];
   projects: Project[];
   tasks: Task[];
+  documentCollections: DocumentCollection[];
+  documents: DocumentItem[];
+  documentAssociations: DocumentAssociation[];
   settings: UserSettings | null;
   lastSyncedAt: string | null;
 }> {
@@ -151,6 +194,9 @@ export async function loadOfflineSnapshot(): Promise<{
     areas,
     projects,
     tasks,
+    documentCollections,
+    documents,
+    documentAssociations,
     settingsArr,
     meta,
   ] = await Promise.all([
@@ -163,6 +209,9 @@ export async function loadOfflineSnapshot(): Promise<{
     offlineDb.areas.orderBy('sortOrder').toArray(),
     offlineDb.projects.orderBy('sortOrder').toArray(),
     offlineDb.tasks.orderBy('sortOrder').toArray(),
+    offlineDb.documentCollections.orderBy('sortOrder').toArray(),
+    offlineDb.documents.orderBy('sortOrder').toArray(),
+    offlineDb.documentAssociations.toArray(),
     offlineDb.settings.toArray(),
     offlineDb.meta.get('lastSyncedAt'),
   ]);
@@ -177,6 +226,9 @@ export async function loadOfflineSnapshot(): Promise<{
     areas,
     projects,
     tasks,
+    documentCollections,
+    documents,
+    documentAssociations,
     settings: settingsArr[0] ?? null,
     lastSyncedAt: meta?.value ?? null,
   };
@@ -194,6 +246,9 @@ export async function clearAllLocalData(): Promise<void> {
     offlineDb.areas.clear(),
     offlineDb.projects.clear(),
     offlineDb.tasks.clear(),
+    offlineDb.documentCollections.clear(),
+    offlineDb.documents.clear(),
+    offlineDb.documentAssociations.clear(),
     offlineDb.settings.clear(),
     offlineDb.outbox.clear(),
     offlineDb.meta.clear(),

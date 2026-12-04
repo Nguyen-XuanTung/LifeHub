@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Calendar, Clock, Flag, Inbox, Layers, Plus, Repeat, Tag, X } from 'lucide-react';
+import { Calendar, Clock, FileText, Flag, Inbox, Layers, Plus, Repeat, Tag, X } from 'lucide-react';
+import {
+  DOCUMENT_TYPE_META,
+  detectDocumentTypeFromUrl,
+  findDuplicateDocuments,
+  suggestDocumentTitleFromUrl,
+} from '@shared/domain/documents';
 import { parseQuickCaptureText } from '@shared/domain/quickCapture';
 import type { TaskPriority } from '@shared/domain/types';
+import { isValidDocumentUrl } from '@shared/domain/validation';
 import { useAppState } from '../context/AppStateContext';
 
 const PRIORITY_LABELS: Record<TaskPriority, string> = {
@@ -18,11 +25,18 @@ export function QuickCaptureDialog() {
     apps,
     projects,
     areas,
+    documentCollections,
+    documents,
     settings,
     createTask,
+    createDocument,
   } = useAppState();
 
+  const [captureKind, setCaptureKind] = useState<'task' | 'document'>('task');
   const [rawText, setRawText] = useState('');
+  const [docUrl, setDocUrl] = useState('');
+  const [docTitle, setDocTitle] = useState('');
+  const [docCollectionId, setDocCollectionId] = useState('');
   const [projectId, setProjectId] = useState<string>('');
   const [areaId, setAreaId] = useState<string>('');
   const [reminderChoice, setReminderChoice] = useState<boolean | null>(null);
@@ -49,11 +63,64 @@ export function QuickCaptureDialog() {
     return () => window.removeEventListener('keydown', onKey);
   }, [quickCaptureOpen, setQuickCaptureOpen]);
 
+  const trimmedAsUrl = rawText.trim();
+  const pastedUrlDetected = useMemo(
+    () => !trimmedAsUrl.includes(' ') && isValidDocumentUrl(trimmedAsUrl),
+    [trimmedAsUrl],
+  );
+  const detectedDocType = useMemo(
+    () => (isValidDocumentUrl(docUrl) ? detectDocumentTypeFromUrl(docUrl) : 'link'),
+    [docUrl],
+  );
+  const quickDocDuplicates = useMemo(
+    () => (isValidDocumentUrl(docUrl) ? findDuplicateDocuments(documents, docUrl) : []),
+    [docUrl, documents],
+  );
+
   if (!quickCaptureOpen) return null;
 
   function closeDialog() {
     setErrorMsg(null);
+    setCaptureKind('task');
     setQuickCaptureOpen(false);
+  }
+
+  function switchToDocumentCapture(prefillUrl = '') {
+    const candidate = prefillUrl || (isValidDocumentUrl(rawText.trim()) ? rawText.trim() : '');
+    setDocUrl(candidate);
+    setDocTitle(candidate ? (suggestDocumentTitleFromUrl(candidate) ?? '') : '');
+    setErrorMsg(null);
+    setCaptureKind('document');
+  }
+
+  async function handleSaveQuickDocument(e: React.FormEvent) {
+    e.preventDefault();
+    if (!isValidDocumentUrl(docUrl.trim())) {
+      setErrorMsg('Đường dẫn tài liệu phải dùng https hoặc http hợp lệ.');
+      return;
+    }
+    if (!docTitle.trim()) {
+      setErrorMsg('Vui lòng nhập tên hiển thị cho tài liệu.');
+      return;
+    }
+    setSaving(true);
+    setErrorMsg(null);
+    try {
+      await createDocument({
+        url: docUrl.trim(),
+        title: docTitle.trim(),
+        collectionId: docCollectionId || null,
+      });
+      setDocUrl('');
+      setDocTitle('');
+      setDocCollectionId('');
+      setRawText('');
+      closeDialog();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Không thể lưu tài liệu lúc này.');
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function handleSubmit(saveToInbox: boolean) {
@@ -110,10 +177,12 @@ export function QuickCaptureDialog() {
         <div className="mb-3 flex items-center justify-between">
           <div>
             <h2 id="quick-capture-title" className="text-base font-bold">
-              Ghi nhận nhanh công việc
+              {captureKind === 'document' ? 'Lưu nhanh tài liệu' : 'Ghi nhận nhanh công việc'}
             </h2>
             <p className="text-xs text-[var(--muted)]">
-              Ví dụ: &quot;Ôn HanPath hôm nay 20:00 hằng ngày !cao #hsk&quot;
+              {captureKind === 'document'
+                ? 'Dán đường dẫn Drive, Docs, PDF hoặc Notion để lưu ngay'
+                : 'Ví dụ: "Ôn HanPath hôm nay 20:00 hằng ngày !cao #hsk"'}
             </p>
           </div>
           <button
@@ -126,6 +195,122 @@ export function QuickCaptureDialog() {
           </button>
         </div>
 
+        <div className="mb-3 flex gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-1">
+          <button
+            type="button"
+            onClick={() => {
+              setCaptureKind('task');
+              setErrorMsg(null);
+            }}
+            className={`min-h-[34px] flex-1 rounded-lg text-xs font-medium transition-colors ${
+              captureKind === 'task'
+                ? 'bg-[var(--surface)] text-[var(--primary)] shadow-sm'
+                : 'text-[var(--muted)]'
+            }`}
+          >
+            Công việc
+          </button>
+          <button
+            type="button"
+            onClick={() => switchToDocumentCapture()}
+            className={`min-h-[34px] flex-1 rounded-lg text-xs font-medium transition-colors ${
+              captureKind === 'document'
+                ? 'bg-[var(--surface)] text-[var(--primary)] shadow-sm'
+                : 'text-[var(--muted)]'
+            }`}
+          >
+            Tài liệu (URL)
+          </button>
+        </div>
+
+        {captureKind === 'document' ? (
+          <form onSubmit={(e) => void handleSaveQuickDocument(e)} className="space-y-3.5">
+            <div>
+              <label htmlFor="quick-doc-url" className="mb-1 block text-xs font-medium text-[var(--muted)]">
+                Đường dẫn tài liệu
+              </label>
+              <input
+                id="quick-doc-url"
+                type="url"
+                required
+                autoFocus
+                className="lh-input"
+                placeholder="https://drive.google.com/..."
+                value={docUrl}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setDocUrl(val);
+                  if (!docTitle.trim() && isValidDocumentUrl(val)) {
+                    const suggested = suggestDocumentTitleFromUrl(val);
+                    if (suggested) setDocTitle(suggested);
+                  }
+                }}
+              />
+              {isValidDocumentUrl(docUrl) ? (
+                <p className="mt-1 text-xs text-[var(--primary)]">
+                  Loại nhận diện: {DOCUMENT_TYPE_META[detectedDocType].label}
+                </p>
+              ) : null}
+              {quickDocDuplicates.length > 0 ? (
+                <p className="mt-1 text-xs text-[var(--warning)]">
+                  Đường dẫn này đã tồn tại ({quickDocDuplicates[0]?.title}).
+                </p>
+              ) : null}
+            </div>
+
+            <div>
+              <label htmlFor="quick-doc-title" className="mb-1 block text-xs font-medium text-[var(--muted)]">
+                Tên tài liệu
+              </label>
+              <input
+                id="quick-doc-title"
+                type="text"
+                required
+                className="lh-input"
+                placeholder="Ví dụ: Đề cương ôn thi..."
+                value={docTitle}
+                onChange={(e) => setDocTitle(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="quick-doc-col" className="mb-1 block text-xs font-medium text-[var(--muted)]">
+                Bộ sưu tập
+              </label>
+              <select
+                id="quick-doc-col"
+                className="lh-input"
+                value={docCollectionId}
+                onChange={(e) => setDocCollectionId(e.target.value)}
+              >
+                <option value="">Chưa phân loại</option>
+                {documentCollections
+                  .filter((c) => !c.deletedAt)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+              </select>
+            </div>
+
+            {errorMsg ? (
+              <p className="text-xs font-medium text-[var(--danger)]" role="alert">
+                {errorMsg}
+              </p>
+            ) : null}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" className="lh-btn-secondary" onClick={closeDialog}>
+                Hủy
+              </button>
+              <button type="submit" className="lh-btn-primary" disabled={saving}>
+                <FileText size={16} aria-hidden="true" />
+                <span>{saving ? 'Đang lưu...' : 'Lưu tài liệu'}</span>
+              </button>
+            </div>
+          </form>
+        ) : (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -149,6 +334,18 @@ export function QuickCaptureDialog() {
                 if (errorMsg) setErrorMsg(null);
               }}
             />
+            {pastedUrlDetected ? (
+              <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-[var(--primary-soft)] px-3 py-2 text-xs text-[var(--primary)]">
+                <span>Phát hiện đường dẫn web hợp lệ.</span>
+                <button
+                  type="button"
+                  className="font-semibold underline"
+                  onClick={() => switchToDocumentCapture(trimmedAsUrl)}
+                >
+                  Lưu thành Tài liệu
+                </button>
+              </div>
+            ) : null}
           </div>
 
           {rawText.trim() ? (
@@ -288,6 +485,7 @@ export function QuickCaptureDialog() {
             </button>
           </div>
         </form>
+        )}
       </div>
     </div>
   );

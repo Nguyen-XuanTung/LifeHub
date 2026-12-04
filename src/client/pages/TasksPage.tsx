@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Archive,
@@ -10,6 +10,8 @@ import {
   Clock,
   Copy,
   Edit3,
+  ExternalLink,
+  FileText,
   FolderKanban,
   Kanban,
   ListChecks,
@@ -21,6 +23,8 @@ import {
 import { isTaskOverdue } from '@shared/domain/analytics';
 import { formatCivilDate, getLocalParts } from '@shared/domain/recurrence';
 import type { Task, TaskPriority, TaskRecurrenceKind, TaskStatus } from '@shared/domain/types';
+import { GlyphIcon } from '../components/AppIcon';
+import { IconColorPicker } from '../components/IconColorPicker';
 import { ModalDialog } from '../components/ModalDialog';
 import { useAppState } from '../context/AppStateContext';
 import { apiFetch } from '../lib/apiClient';
@@ -66,12 +70,15 @@ export function TasksPage() {
     projects,
     areas,
     apps,
+    documents,
+    documentAssociations,
     settings,
     refreshAll,
     createTask,
     updateTask,
     toggleTaskComplete,
     deleteTask,
+    openDocument,
     setQuickCaptureOpen,
   } = useAppState();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -122,6 +129,7 @@ export function TasksPage() {
   const [formTagsText, setFormTagsText] = useState('');
   const [formSyncReminder, setFormSyncReminder] = useState(false);
   const [formSyncCalendar, setFormSyncCalendar] = useState(false);
+  const [formDocumentIds, setFormDocumentIds] = useState<string[]>([]);
   const [savingTask, setSavingTask] = useState(false);
 
   // Project & Area forms
@@ -130,45 +138,65 @@ export function TasksPage() {
   const [newProjectDesc, setNewProjectDesc] = useState('');
   const [newProjectAreaId, setNewProjectAreaId] = useState('');
   const [newProjectAppId, setNewProjectAppId] = useState('');
+  const [newProjectIcon, setNewProjectIcon] = useState('FolderKanban');
+  const [newProjectColor, setNewProjectColor] = useState('#0D6E6E');
   const [newAreaName, setNewAreaName] = useState('');
+  const [newAreaIcon, setNewAreaIcon] = useState('Layers');
+  const [newAreaColor, setNewAreaColor] = useState('#0D6E6E');
+  const [areaModalOpen, setAreaModalOpen] = useState(false);
+  const [editingAreaId, setEditingAreaId] = useState<string | null>(null);
+
+  const openTaskEditor = useCallback(
+    (task: Task) => {
+      setEditingTask(task);
+      setFormTitle(task.title);
+      setFormDescription(task.description);
+      setFormStatus(task.status);
+      setFormPriority(task.priority);
+      setFormProjectId(task.projectId ?? '');
+      setFormAreaId(task.areaId ?? '');
+      setFormAppId(task.appId ?? '');
+      setFormDueDate(task.dueDate ?? '');
+      setFormDueTime(task.dueTime ?? '');
+      setFormEstimatedMinutes(task.estimatedMinutes ? String(task.estimatedMinutes) : '');
+      setFormRecurrence(task.recurrenceKind);
+      setFormRemindBefore(
+        task.remindBeforeMinutes !== null && task.remindBeforeMinutes !== undefined
+          ? String(task.remindBeforeMinutes)
+          : '',
+      );
+      setFormTagsText(task.tags.join(', '));
+      setFormSyncReminder(Boolean(task.reminderId));
+      setFormSyncCalendar(Boolean(task.calendarEventId));
+      setFormDocumentIds(
+        documentAssociations
+          .filter((a) => a.entityType === 'task' && a.entityId === task.id)
+          .map((a) => a.documentId),
+      );
+      setCreateOpen(true);
+    },
+    [documentAssociations],
+  );
 
   useEffect(() => {
     const taskIdParam = searchParams.get('taskId');
     if (!taskIdParam) return;
     const found = tasks.find((t) => t.id === taskIdParam);
-    if (found) {
+    if (!found) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
       openTaskEditor(found);
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
         next.delete('taskId');
         return next;
       });
-    }
-  }, [searchParams, setSearchParams, tasks]);
-
-  function openTaskEditor(task: Task) {
-    setEditingTask(task);
-    setFormTitle(task.title);
-    setFormDescription(task.description);
-    setFormStatus(task.status);
-    setFormPriority(task.priority);
-    setFormProjectId(task.projectId ?? '');
-    setFormAreaId(task.areaId ?? '');
-    setFormAppId(task.appId ?? '');
-    setFormDueDate(task.dueDate ?? '');
-    setFormDueTime(task.dueTime ?? '');
-    setFormEstimatedMinutes(task.estimatedMinutes ? String(task.estimatedMinutes) : '');
-    setFormRecurrence(task.recurrenceKind);
-    setFormRemindBefore(
-      task.remindBeforeMinutes !== null && task.remindBeforeMinutes !== undefined
-        ? String(task.remindBeforeMinutes)
-        : '',
-    );
-    setFormTagsText(task.tags.join(', '));
-    setFormSyncReminder(Boolean(task.reminderId));
-    setFormSyncCalendar(Boolean(task.calendarEventId));
-    setCreateOpen(true);
-  }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [openTaskEditor, searchParams, setSearchParams, tasks]);
 
   function openNewTaskForm() {
     setEditingTask(null);
@@ -187,6 +215,7 @@ export function TasksPage() {
     setFormTagsText('');
     setFormSyncReminder(false);
     setFormSyncCalendar(false);
+    setFormDocumentIds([]);
     setCreateOpen(true);
   }
 
@@ -221,8 +250,10 @@ export function TasksPage() {
           tags: parsedTags,
           syncReminder: formSyncReminder,
           syncCalendarEvent: formSyncCalendar && Boolean(formDueDate),
+          documentIds: formDocumentIds,
         });
         if (updated) setEditingTask(updated);
+        await refreshAll();
         setCreateOpen(false);
         setFeedback('Đã cập nhật công việc.');
       } else {
@@ -242,7 +273,9 @@ export function TasksPage() {
           tags: parsedTags,
           createReminder: formSyncReminder,
           createCalendarEvent: formSyncCalendar && Boolean(formDueDate),
+          documentIds: formDocumentIds,
         });
+        await refreshAll();
         setCreateOpen(false);
         setFeedback('Đã tạo công việc mới.');
       }
@@ -256,6 +289,20 @@ export function TasksPage() {
   const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
   const areaMap = useMemo(() => new Map(areas.map((a) => [a.id, a])), [areas]);
   const appMap = useMemo(() => new Map(apps.map((a) => [a.id, a])), [apps]);
+  const activeDocs = useMemo(() => documents.filter((d) => !d.deletedAt), [documents]);
+  const activeDocMap = useMemo(() => new Map(activeDocs.map((d) => [d.id, d])), [activeDocs]);
+  const taskDocsMap = useMemo(() => {
+    const map = new Map<string, typeof activeDocs>();
+    for (const assoc of documentAssociations) {
+      if (assoc.entityType !== 'task') continue;
+      const doc = activeDocMap.get(assoc.documentId);
+      if (!doc) continue;
+      const list = map.get(assoc.entityId) ?? [];
+      list.push(doc);
+      map.set(assoc.entityId, list);
+    }
+    return map;
+  }, [activeDocMap, documentAssociations]);
 
   const counts = useMemo(() => {
     const c = { inbox: 0, today: 0, upcoming: 0, overdue: 0, all: 0, done: 0, archived: 0 };
@@ -402,6 +449,8 @@ export function TasksPage() {
         description: newProjectDesc.trim(),
         areaId: newProjectAreaId || null,
         appId: newProjectAppId || null,
+        iconValue: newProjectIcon,
+        color: newProjectColor,
       },
     });
     setNewProjectName('');
@@ -413,11 +462,30 @@ export function TasksPage() {
   async function handleCreateArea(e: React.FormEvent) {
     e.preventDefault();
     if (!newAreaName.trim()) return;
-    await apiFetch('/api/areas', {
-      method: 'POST',
-      json: { name: newAreaName.trim() },
-    });
+    if (editingAreaId) {
+      await apiFetch(`/api/areas/${encodeURIComponent(editingAreaId)}`, {
+        method: 'PATCH',
+        json: {
+          name: newAreaName.trim(),
+          iconValue: newAreaIcon,
+          color: newAreaColor,
+        },
+      });
+    } else {
+      await apiFetch('/api/areas', {
+        method: 'POST',
+        json: {
+          name: newAreaName.trim(),
+          iconValue: newAreaIcon,
+          color: newAreaColor,
+        },
+      });
+    }
+    setEditingAreaId(null);
     setNewAreaName('');
+    setNewAreaIcon('Layers');
+    setNewAreaColor('#0D6E6E');
+    setAreaModalOpen(false);
     await refreshAll();
   }
 
@@ -525,6 +593,18 @@ export function TasksPage() {
               value={newAreaName}
               onChange={(e) => setNewAreaName(e.target.value)}
             />
+            <button
+              type="button"
+              className="lh-btn-secondary"
+              onClick={() => {
+                setEditingAreaId(null);
+                setNewAreaIcon('Layers');
+                setNewAreaColor('#0D6E6E');
+                setAreaModalOpen(true);
+              }}
+            >
+              Chọn biểu tượng
+            </button>
             <button type="submit" className="lh-btn-secondary">
               Thêm lĩnh vực
             </button>
@@ -533,13 +613,28 @@ export function TasksPage() {
           {areas.length > 0 ? (
             <div className="flex flex-wrap gap-2">
               {areas.map((a) => (
-                <span
+                <button
                   key={a.id}
-                  className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium"
+                  type="button"
+                  onClick={() => {
+                    setEditingAreaId(a.id);
+                    setNewAreaName(a.name);
+                    setNewAreaIcon(a.iconValue ?? 'Layers');
+                    setNewAreaColor(a.color);
+                    setAreaModalOpen(true);
+                  }}
+                  title="Chỉnh sửa biểu tượng và màu lĩnh vực"
+                  className="inline-flex min-h-[36px] items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium hover:border-[var(--primary)]"
                 >
-                  <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: a.color }} />
-                  {a.name}
-                </span>
+                  <span
+                    className="inline-flex h-5 w-5 items-center justify-center rounded-full text-white"
+                    style={{ backgroundColor: a.color }}
+                    aria-hidden="true"
+                  >
+                    <GlyphIcon name={a.iconValue ?? 'Layers'} size={11} />
+                  </span>
+                  <span>{a.name}</span>
+                </button>
               ))}
             </div>
           ) : null}
@@ -563,9 +658,12 @@ export function TasksPage() {
                       <div>
                         <div className="flex items-center gap-2">
                           <span
-                            className="h-3 w-3 rounded-full"
+                            className="inline-flex h-6 w-6 items-center justify-center rounded-lg text-white"
                             style={{ backgroundColor: p.color }}
-                          />
+                            aria-hidden="true"
+                          >
+                            <GlyphIcon name={p.iconValue ?? 'FolderKanban'} size={13} />
+                          </span>
                           <h3 className="font-semibold">{p.name}</h3>
                         </div>
                         {p.description ? (
@@ -872,6 +970,7 @@ export function TasksPage() {
                 filteredTasks.map((task, idx) => {
                   const proj = task.projectId ? projectMap.get(task.projectId) : null;
                   const app = task.appId ? appMap.get(task.appId) : null;
+                  const linkedDocs = taskDocsMap.get(task.id) ?? [];
                   const overdue = isTaskOverdue(task, todayStr, nowMs);
                   const subCount = task.subtasks?.length ?? 0;
                   const subDone = task.subtasks?.filter((s) => s.isCompleted).length ?? 0;
@@ -963,6 +1062,18 @@ export function TasksPage() {
                                 Nhắc nhở
                               </span>
                             ) : null}
+                            {linkedDocs.map((ld) => (
+                              <button
+                                key={ld.id}
+                                type="button"
+                                onClick={() => openDocument(ld)}
+                                className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--primary)] hover:border-[var(--primary)]"
+                              >
+                                <FileText size={11} aria-hidden="true" />
+                                <span className="max-w-[140px] truncate">{ld.title}</span>
+                                <ExternalLink size={10} aria-hidden="true" />
+                              </button>
+                            ))}
                           </div>
                         </div>
                       </div>
@@ -1242,6 +1353,71 @@ export function TasksPage() {
             </label>
           </div>
 
+          <div className="lh-surface-subtle space-y-2 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold">Tài liệu liên kết ({formDocumentIds.length})</span>
+              {activeDocs.length === 0 ? (
+                <span className="text-[11px] text-[var(--muted)]">Chưa có tài liệu trong thư viện</span>
+              ) : null}
+            </div>
+            {formDocumentIds.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {formDocumentIds.map((docId) => {
+                  const doc = activeDocMap.get(docId);
+                  if (!doc) return null;
+                  return (
+                    <div
+                      key={docId}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openDocument(doc)}
+                        className="inline-flex items-center gap-1 font-medium text-[var(--primary)] hover:underline"
+                      >
+                        <FileText size={12} aria-hidden="true" />
+                        <span>{doc.title}</span>
+                        <ExternalLink size={11} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormDocumentIds((prev) => prev.filter((id) => id !== docId))
+                        }
+                        aria-label={`Gỡ tài liệu ${doc.title}`}
+                        className="text-[var(--muted)] hover:text-[var(--danger)]"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+            {activeDocs.length > 0 ? (
+              <select
+                value=""
+                aria-label="Gắn tài liệu vào công việc"
+                className="lh-input min-h-[38px] text-xs"
+                onChange={(e) => {
+                  const chosen = e.target.value;
+                  if (chosen && !formDocumentIds.includes(chosen)) {
+                    setFormDocumentIds((prev) => [...prev, chosen]);
+                  }
+                }}
+              >
+                <option value="">+ Gắn tài liệu từ Tài liệu cá nhân...</option>
+                {activeDocs
+                  .filter((d) => !formDocumentIds.includes(d.id))
+                  .map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.title}
+                    </option>
+                  ))}
+              </select>
+            ) : null}
+          </div>
+
           {editingTask ? (
             <div className="lh-surface-subtle space-y-2 p-3">
               <div className="text-xs font-semibold">Các bước nhỏ (Subtasks)</div>
@@ -1410,9 +1586,60 @@ export function TasksPage() {
               </select>
             </div>
           </div>
+          <IconColorPicker
+            idPrefix="proj-form"
+            iconValue={newProjectIcon}
+            color={newProjectColor}
+            previewLabel={newProjectName || 'Dự án mới'}
+            onChangeIcon={setNewProjectIcon}
+            onChangeColor={setNewProjectColor}
+          />
           <div className="flex justify-end pt-2">
             <button type="submit" className="lh-btn-primary">
               Lưu dự án
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Area Modal with shared IconColorPicker */}
+      <ModalDialog
+        open={areaModalOpen}
+        onOpenChange={setAreaModalOpen}
+        title={editingAreaId ? 'Chỉnh sửa lĩnh vực' : 'Tùy chỉnh lĩnh vực mới'}
+      >
+        <form onSubmit={(e) => void handleCreateArea(e)} className="space-y-3">
+          <div>
+            <label htmlFor="area-modal-name" className="mb-1 block text-xs font-medium">
+              Tên lĩnh vực
+            </label>
+            <input
+              id="area-modal-name"
+              type="text"
+              required
+              className="lh-input"
+              value={newAreaName}
+              onChange={(e) => setNewAreaName(e.target.value)}
+            />
+          </div>
+          <IconColorPicker
+            idPrefix="area-form"
+            iconValue={newAreaIcon}
+            color={newAreaColor}
+            previewLabel={newAreaName || 'Lĩnh vực'}
+            onChangeIcon={setNewAreaIcon}
+            onChangeColor={setNewAreaColor}
+          />
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              className="lh-btn-secondary"
+              onClick={() => setAreaModalOpen(false)}
+            >
+              Hủy
+            </button>
+            <button type="submit" className="lh-btn-primary">
+              Lưu lĩnh vực
             </button>
           </div>
         </form>
