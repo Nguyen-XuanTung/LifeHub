@@ -7,6 +7,7 @@ import {
   CheckSquare,
   Code2,
   FileText,
+  Gauge,
   Grid2X2,
   Home,
   Moon,
@@ -55,6 +56,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const desktopNav = [
     ...MOBILE_NAV,
+    { to: '/ai-cockpit', label: 'AI Cockpit', icon: Gauge },
     { to: '/analytics', label: 'Thống kê', icon: BarChart3 },
     ...(devCenterVisible ? [{ to: '/developer', label: 'Phát triển', icon: Code2 }] : []),
     { to: '/settings', label: 'Cài đặt', icon: Settings },
@@ -66,6 +68,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     '/documents': 'Tài liệu',
     '/tasks': 'Công việc và dự án',
     '/calendar': 'Lịch và mục tiêu',
+    '/ai-cockpit': 'AI Cockpit',
     '/analytics': 'Thống kê và tập trung',
     '/settings': 'Cài đặt',
     '/developer': 'Trung tâm phát triển',
@@ -223,6 +226,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               aria-label={isDark ? 'Chuyển giao diện sáng' : 'Chuyển giao diện tối'}
             >
               {isDark ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
+            </button>
+            <button
+              type="button"
+              className="touch-target inline-flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)]"
+              onClick={() => navigate('/ai-cockpit')}
+              aria-label="AI Cockpit"
+            >
+              <Gauge size={18} aria-hidden="true" />
             </button>
             <button
               type="button"

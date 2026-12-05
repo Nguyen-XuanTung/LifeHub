@@ -2,6 +2,7 @@ import { computeNextOccurrenceUtc } from '../../shared/domain/recurrence';
 import type { Env } from '../env';
 import { computeGoalPeriodKey, getOrCreateUserSettings, mapReminderRow } from '../infrastructure/db';
 import { importVapidSigningKey, sendWebPush } from '../infrastructure/webPush';
+import { dispatchAiCockpitPushToOwner } from '../routes/aiCockpitRoutes';
 
 const MAX_REMINDERS_TO_MATERIALIZE = 5;
 const MAX_DELIVERIES_PER_TICK = 3;
@@ -329,6 +330,46 @@ export async function runSchedulerTick(
         }
       }
     }
+  }
+
+  // 2b. Dispatch up to 2 deferred AI Cockpit alerts whose quiet hours have ended
+  try {
+    const deferredAlerts = await env.DB.prepare(
+      `SELECT id, user_id, event_id, title, body, handoff_path
+       FROM ai_cockpit_alert_deliveries
+       WHERE status = 'deferred' AND scheduled_after_utc IS NOT NULL AND scheduled_after_utc <= ?
+       ORDER BY scheduled_after_utc ASC
+       LIMIT 2`,
+    )
+      .bind(nowIso)
+      .all<{
+        id: string;
+        user_id: string;
+        event_id: string;
+        title: string;
+        body: string;
+        handoff_path: string;
+      }>();
+
+    for (const item of deferredAlerts.results) {
+      const claim = await env.DB.prepare(
+        `UPDATE ai_cockpit_alert_deliveries SET status = 'dispatched', updated_at = ? WHERE id = ? AND status = 'deferred'`,
+      )
+        .bind(nowIso, item.id)
+        .run();
+      if ((claim.meta.changes ?? 0) === 0) continue;
+
+      await dispatchAiCockpitPushToOwner(env, {
+        userId: item.user_id,
+        eventId: item.event_id,
+        title: item.title,
+        body: item.body,
+        handoffPath: item.handoff_path,
+        ...(options?.fetchFn ? { fetchFn: options.fetchFn } : {}),
+      });
+    }
+  } catch {
+    // Table may not exist on pre-0007 databases during staged rollout
   }
 
   // 3. Daily pruning once at 03:00 UTC to keep D1 storage bounded

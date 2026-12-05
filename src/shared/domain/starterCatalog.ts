@@ -66,7 +66,7 @@ export interface StarterProjectTemplate {
   color: string;
 }
 
-export const STARTER_CATALOG_VERSION = 3;
+export const STARTER_CATALOG_VERSION = 4;
 
 /**
  * Editable onboarding catalog derived strictly from verified repositories and live URLs.
@@ -189,6 +189,27 @@ export const STARTER_APP_CATALOG: readonly StarterAppTemplate[] = [
       { label: 'Bài kiểm tra', pathOrUrl: '/review' },
       { label: 'Thư viện cá nhân', pathOrUrl: '/library' },
       { label: 'Cài đặt và tài khoản', pathOrUrl: '/settings' },
+    ],
+  },
+  {
+    key: 'aicockpit',
+    name: 'AI Cockpit',
+    description:
+      'Quản lý tập trung nhiều tài khoản Google Antigravity, theo dõi phần trăm hạn mức và thời điểm reset.',
+    categoryName: 'Kỹ thuật',
+    url: 'https://ai-cockpit.hanpath.workers.dev/',
+    repoUrl: 'https://github.com/Nguyen-XuanTung/AI_Cockpit',
+    iconValue: 'Gauge',
+    color: '#315C49',
+    tags: ['ai-cockpit', 'antigravity', 'quota'],
+    devBranch: 'main',
+    devProvider: 'Cloudflare Workers Free + D1 Free',
+    shortcuts: [
+      { label: 'Tổng quan', pathOrUrl: '/' },
+      { label: 'Tất cả tài khoản', pathOrUrl: '/accounts' },
+      { label: 'So sánh', pathOrUrl: '/compare' },
+      { label: 'Lịch sử', pathOrUrl: '/history' },
+      { label: 'Kết nối Companion', pathOrUrl: '/connections' },
     ],
   },
 ];

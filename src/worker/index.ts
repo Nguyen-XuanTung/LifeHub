@@ -12,6 +12,7 @@ import {
   handlePublicIntegrationIngest,
   handleSyncAndSettingsRoutes,
 } from './routes/syncAndIntegrationRoutes';
+import { handleAiCockpitRoutes, handleAiCockpitWebhook } from './routes/aiCockpitRoutes';
 
 async function routeApiRequest(request: Request, url: URL, env: Env): Promise<Response> {
   if (url.pathname === '/api/health' && request.method === 'GET') {
@@ -22,6 +23,10 @@ async function routeApiRequest(request: Request, url: URL, env: Env): Promise<Re
       timestamp: new Date().toISOString(),
     });
   }
+
+  // Signed webhook from standalone AI Cockpit backend
+  const aiWebhookRes = await handleAiCockpitWebhook(request, url, env);
+  if (aiWebhookRes) return aiWebhookRes;
 
   // Public integration ingest uses Bearer API key instead of cookie session / CSRF
   const ingestRes = await handlePublicIntegrationIngest(request, url, env);
@@ -61,6 +66,9 @@ async function routeApiRequest(request: Request, url: URL, env: Env): Promise<Re
 
   const syncRes = await handleSyncAndSettingsRoutes(request, url, env, auth);
   if (syncRes) return syncRes;
+
+  const aiCockpitRes = await handleAiCockpitRoutes(request, url, env, auth);
+  if (aiCockpitRes) return aiCockpitRes;
 
   return errorResponse('NOT_FOUND', 'API endpoint không tồn tại', 404);
 }

@@ -22,7 +22,7 @@ export default defineConfig({
     },
     {
       name: 'chromium-desktop',
-      testMatch: /(desktop|documents|knowledgeverse)\.spec\.ts/,
+      testMatch: /(desktop|documents|knowledgeverse|ai-cockpit)\.spec\.ts/,
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },

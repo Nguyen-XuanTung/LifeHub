@@ -25,6 +25,9 @@ const DeveloperPage = lazy(() =>
 const NotificationHandoffPage = lazy(() =>
   import('./pages/NotificationHandoffPage').then((m) => ({ default: m.NotificationHandoffPage })),
 );
+const AiCockpitPage = lazy(() =>
+  import('./pages/AiCockpitPage').then((m) => ({ default: m.AiCockpitPage })),
+);
 
 function RouteFallback() {
   return <div className="p-6 text-sm text-[var(--muted)]">Đang tải màn hình...</div>;
@@ -62,6 +65,7 @@ function AuthenticatedRoutes() {
           <Route path="/analytics" element={<AnalyticsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/developer" element={<DeveloperPage />} />
+          <Route path="/ai-cockpit" element={<AiCockpitPage />} />
           <Route path="/open/reminder/:occurrenceId" element={<NotificationHandoffPage />} />
           <Route path="/login" element={<Navigate to="/" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />

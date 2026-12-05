@@ -78,6 +78,7 @@ beforeAll(async () => {
   await applySqlFile(env.DB, resolve(process.cwd(), 'migrations/0004_session_key_version.sql'));
   await applySqlFile(env.DB, resolve(process.cwd(), 'migrations/0005_catalog_reconciliation.sql'));
   await applySqlFile(env.DB, resolve(process.cwd(), 'migrations/0006_document_library.sql'));
+  await applySqlFile(env.DB, resolve(process.cwd(), 'migrations/0007_ai_cockpit_alerts.sql'));
 });
 
 afterAll(async () => {
@@ -600,7 +601,7 @@ describe('LifeHub Worker & D1 Integration Suite', () => {
     const listJson = (await listRes.json()) as {
       apps: Array<{ id: string; name: string; catalogKey?: string | null; url: string | null }>;
     };
-    expect(listJson.apps.length).toBe(6);
+    expect(listJson.apps.length).toBe(7);
     const catalogKeys = new Set(listJson.apps.map((a) => a.catalogKey));
     expect(catalogKeys).toEqual(
       new Set([
@@ -610,6 +611,7 @@ describe('LifeHub Worker & D1 Integration Suite', () => {
         'systemlab',
         'learnaiwithtung',
         'knowledgeverse',
+        'aicockpit',
       ]),
     );
   });
@@ -678,7 +680,7 @@ describe('LifeHub Worker & D1 Integration Suite', () => {
         isArchived: boolean;
       }>;
     };
-    expect(pull1Data.applications.length).toBe(7);
+    expect(pull1Data.applications.length).toBe(8);
 
     const reconciledIelts = pull1Data.applications.find((a) => a.id === 'legacy-ielts');
     expect(reconciledIelts?.name).toBe('IELTS của tôi');
@@ -715,7 +717,7 @@ describe('LifeHub Worker & D1 Integration Suite', () => {
     const pull2Data = (await pull2.json()) as {
       applications: Array<{ id: string; catalogKey?: string | null; isArchived: boolean }>;
     };
-    expect(pull2Data.applications.length).toBe(6);
+    expect(pull2Data.applications.length).toBe(7);
     expect(pull2Data.applications.some((a) => a.catalogKey === 'lingowild')).toBe(false);
     expect(pull2Data.applications.find((a) => a.catalogKey === 'systemlab')?.isArchived).toBe(true);
 
@@ -738,7 +740,7 @@ describe('LifeHub Worker & D1 Integration Suite', () => {
     const pull3Data = (await pull3.json()) as {
       applications: Array<{ id: string; name: string; catalogKey?: string | null; isArchived: boolean }>;
     };
-    expect(pull3Data.applications.length).toBe(7);
+    expect(pull3Data.applications.length).toBe(8);
     expect(pull3Data.applications.some((a) => a.catalogKey === 'lingowild')).toBe(true);
     expect(pull3Data.applications.find((a) => a.id === 'legacy-ielts')?.name).toBe('IELTS của tôi');
     expect(pull3Data.applications.find((a) => a.catalogKey === 'systemlab')?.isArchived).toBe(true);
@@ -1903,7 +1905,7 @@ describe('LifeHub Worker & D1 Integration Suite', () => {
     const v2AppsJson = (await v2AppsRes.json()) as {
       apps: Array<{ catalogKey: string | null; name: string; color: string; sortOrder: number }>;
     };
-    expect(v2AppsJson.apps).toHaveLength(6);
+    expect(v2AppsJson.apps).toHaveLength(7);
     const keptIelts = v2AppsJson.apps.find((a) => a.catalogKey === 'ieltspathway');
     expect(keptIelts?.name).toBe('IELTSPathway Tùy chỉnh');
     expect(keptIelts?.color).toBe('#123456');
@@ -1911,5 +1913,8 @@ describe('LifeHub Worker & D1 Integration Suite', () => {
     const reconciledKv = v2AppsJson.apps.find((a) => a.catalogKey === 'knowledgeverse');
     expect(reconciledKv?.name).toBe('KnowledgeVerse');
     expect(reconciledKv?.sortOrder).toBe(5);
+    const reconciledAc = v2AppsJson.apps.find((a) => a.catalogKey === 'aicockpit');
+    expect(reconciledAc?.name).toBe('AI Cockpit');
+    expect(reconciledAc?.sortOrder).toBe(6);
   }, 15_000);
 });

@@ -655,10 +655,12 @@ describe('Tasks, Quick Capture, Task Recurrence & Task Analytics', () => {
     expect(summary.tasksByArea[0]?.name).toBe('Ngoại ngữ');
   });
 
-  it('includes KnowledgeVerse in starter catalog v3 with verified routes and computes honest per-app stats', () => {
-    expect(STARTER_CATALOG_VERSION).toBe(3);
+  it('includes KnowledgeVerse and AI Cockpit in starter catalog v4 with verified routes', () => {
+    expect(STARTER_CATALOG_VERSION).toBe(4);
     const kv = STARTER_APP_CATALOG.find((a) => a.key === 'knowledgeverse');
     expect(kv?.url).toBe('https://knowledgeverse.hanpath.workers.dev/');
+    const ac = STARTER_APP_CATALOG.find((a) => a.key === 'aicockpit');
+    expect(ac?.url).toBe('https://ai-cockpit.hanpath.workers.dev/');
     expect(kv?.iconType).toBe('favicon');
     expect(kv?.iconValue).toBe('https://knowledgeverse.hanpath.workers.dev/icons/logo.svg');
     expect(kv?.shortcuts.length).toBeGreaterThanOrEqual(11);

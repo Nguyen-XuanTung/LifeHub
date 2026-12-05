@@ -8,6 +8,7 @@ import {
   FileText,
   Folder,
   FolderKanban,
+  Gauge,
   Grid2x2,
   Plus,
   Search,
@@ -101,6 +102,18 @@ export function CommandPalette() {
         onSelect: () => {
           closePalette();
           navigate('/tasks');
+        },
+      },
+      {
+        id: 'nav-ai-cockpit',
+        kindLabel: 'Màn hình',
+        title: 'Đi tới AI Cockpit',
+        subtitle: 'Theo dõi hạn mức Google Antigravity và quản lý tài khoản AI',
+        keywords: 'ai cockpit antigravity quota han muc google',
+        icon: Gauge,
+        onSelect: () => {
+          closePalette();
+          navigate('/ai-cockpit');
         },
       },
       {
