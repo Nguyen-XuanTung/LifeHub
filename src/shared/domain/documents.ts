@@ -110,6 +110,130 @@ export const DOCUMENT_TYPE_META: Record<DocumentType, DocumentTypeMeta> = {
 
 const SAFE_SCHEMES = new Set(['http:', 'https:']);
 
+export interface KnowledgeVerseResourceMeta {
+  resourceLabel: string;
+  suggestedTitle: string;
+  suggestedIcon: string;
+  suggestedColor: string;
+  suggestedTags: string[];
+}
+
+export function detectKnowledgeVerseResource(rawUrl: string): KnowledgeVerseResourceMeta | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return null;
+  }
+  const proto = parsed.protocol.toLowerCase();
+  if (!SAFE_SCHEMES.has(proto)) return null;
+  if (parsed.hostname.toLowerCase() !== 'knowledgeverse.hanpath.workers.dev') return null;
+
+  const segments = parsed.pathname.split('/').filter(Boolean);
+  const first = segments[0]?.toLowerCase() ?? '';
+  const second = segments[1] ?? '';
+
+  if (first === 'lesson' && second) {
+    return {
+      resourceLabel: 'Bài học KnowledgeVerse',
+      suggestedTitle: `Bài học ${second}`,
+      suggestedIcon: 'BookOpen',
+      suggestedColor: '#1D4ED8',
+      suggestedTags: ['knowledgeverse', 'bai-hoc'],
+    };
+  }
+  if (first === 'labs') {
+    return {
+      resourceLabel: second ? 'Mô phỏng KnowledgeVerse' : 'Phòng thí nghiệm KnowledgeVerse',
+      suggestedTitle: second ? `Mô phỏng ${second}` : 'Phòng thí nghiệm KnowledgeVerse',
+      suggestedIcon: 'FlaskConical',
+      suggestedColor: '#1D4ED8',
+      suggestedTags: ['knowledgeverse', 'mo-phong'],
+    };
+  }
+  if (first === 'videos') {
+    return {
+      resourceLabel: 'Video giáo dục KnowledgeVerse',
+      suggestedTitle: 'Thư viện video KnowledgeVerse',
+      suggestedIcon: 'Video',
+      suggestedColor: '#1D4ED8',
+      suggestedTags: ['knowledgeverse', 'video'],
+    };
+  }
+  if (first === 'timelines') {
+    return {
+      resourceLabel: 'Dòng thời gian KnowledgeVerse',
+      suggestedTitle: 'Dòng thời gian lịch sử KnowledgeVerse',
+      suggestedIcon: 'Compass',
+      suggestedColor: '#1D4ED8',
+      suggestedTags: ['knowledgeverse', 'dong-thoi-gian'],
+    };
+  }
+  if (first === 'maps') {
+    const mapId = parsed.searchParams.get('id');
+    return {
+      resourceLabel: 'Bản đồ chuyên đề KnowledgeVerse',
+      suggestedTitle: mapId ? `Bản đồ ${mapId}` : 'Bản đồ thế giới KnowledgeVerse',
+      suggestedIcon: 'Globe',
+      suggestedColor: '#1D4ED8',
+      suggestedTags: ['knowledgeverse', 'ban-do'],
+    };
+  }
+  if (first === 'paths') {
+    return {
+      resourceLabel: 'Lộ trình khám phá KnowledgeVerse',
+      suggestedTitle: 'Lộ trình khám phá KnowledgeVerse',
+      suggestedIcon: 'Target',
+      suggestedColor: '#1D4ED8',
+      suggestedTags: ['knowledgeverse', 'lo-trinh'],
+    };
+  }
+  if (first === 'graph') {
+    return {
+      resourceLabel: 'Bản đồ tri thức KnowledgeVerse',
+      suggestedTitle: 'Bản đồ tri thức KnowledgeVerse',
+      suggestedIcon: 'Network',
+      suggestedColor: '#1D4ED8',
+      suggestedTags: ['knowledgeverse', 'ban-do-tri-thuc'],
+    };
+  }
+  if (first === 'domain' && second) {
+    return {
+      resourceLabel: 'Lĩnh vực KnowledgeVerse',
+      suggestedTitle: `Lĩnh vực ${second}`,
+      suggestedIcon: 'Orbit',
+      suggestedColor: '#1D4ED8',
+      suggestedTags: ['knowledgeverse', 'linh-vuc'],
+    };
+  }
+  if (first === 'myths') {
+    return {
+      resourceLabel: 'Hiểu lầm và sự thật KnowledgeVerse',
+      suggestedTitle: 'Hiểu lầm và sự thật (KnowledgeVerse)',
+      suggestedIcon: 'Lightbulb',
+      suggestedColor: '#1D4ED8',
+      suggestedTags: ['knowledgeverse', 'kham-pha'],
+    };
+  }
+  if (first === 'questions') {
+    return {
+      resourceLabel: 'Những câu hỏi lớn KnowledgeVerse',
+      suggestedTitle: 'Những câu hỏi lớn (KnowledgeVerse)',
+      suggestedIcon: 'Sparkles',
+      suggestedColor: '#1D4ED8',
+      suggestedTags: ['knowledgeverse', 'cau-hoi-lon'],
+    };
+  }
+
+  return {
+    resourceLabel: 'Tài nguyên KnowledgeVerse',
+    suggestedTitle: 'KnowledgeVerse',
+    suggestedIcon: 'Orbit',
+    suggestedColor: '#1D4ED8',
+    suggestedTags: ['knowledgeverse'],
+  };
+}
+
 export function detectDocumentTypeFromUrl(rawUrl: string): DocumentType {
   let parsed: URL;
   try {
@@ -242,8 +366,9 @@ export function normalizeDocumentUrl(rawUrl: string): string {
   keptParams.sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
 
   const search = keptParams.length > 0 ? `?${new URLSearchParams(keptParams).toString()}` : '';
+  const hash = parsed.hash && parsed.hash.length > 1 ? parsed.hash : '';
   const hostWithPort = port ? `${host}:${port}` : host;
-  return `${protocol}//${hostWithPort}${pathname}${search}`;
+  return `${protocol}//${hostWithPort}${pathname}${search}${hash}`;
 }
 
 export function isGoogleDriveFolderUrl(rawUrl: string): boolean {
@@ -267,6 +392,11 @@ export function suggestDocumentTitleFromUrl(rawUrl: string): string | null {
     parsed = new URL(rawUrl.trim());
   } catch {
     return null;
+  }
+
+  const kvMeta = detectKnowledgeVerseResource(rawUrl);
+  if (kvMeta) {
+    return kvMeta.suggestedTitle;
   }
 
   const host = parsed.hostname.toLowerCase();

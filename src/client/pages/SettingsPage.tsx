@@ -15,6 +15,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import { STARTER_APP_CATALOG } from '@shared/domain/starterCatalog';
 import type { IntegrationConfig, PushSubscriptionSummary, ThemeMode } from '@shared/domain/types';
 import { DocumentImportModal } from '../components/DocumentImportModal';
 import { useAppState } from '../context/AppStateContext';
@@ -221,7 +222,7 @@ export function SettingsPage() {
       setRestoreCatalogMessage(
         res.restoredCount > 0
           ? `Đã khôi phục ${res.restoredCount} ứng dụng mặc định mà không làm mất tùy chỉnh của bạn.`
-          : 'Danh sách 5 ứng dụng mặc định đã đầy đủ trong thư viện.',
+          : `Danh sách ${STARTER_APP_CATALOG.length} ứng dụng mặc định đã đầy đủ trong thư viện.`,
       );
     } catch (err) {
       setRestoreCatalogMessage(

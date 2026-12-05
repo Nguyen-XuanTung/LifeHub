@@ -15,7 +15,14 @@ import {
 } from '../../src/shared/domain/recurrence';
 import { parseQuickCaptureText } from '../../src/shared/domain/quickCapture';
 import {
+  STARTER_APP_CATALOG,
+  STARTER_CATALOG_VERSION,
+  STARTER_GOAL_TEMPLATES,
+  normalizeAppUrl,
+} from '../../src/shared/domain/starterCatalog';
+import {
   UpdateAppSchema,
+  UpdateGoalSchema,
   UpdateTaskSchema,
   isHttpsOnlyPublicUrl,
   isPrivateOrReservedHost,
@@ -646,5 +653,179 @@ describe('Tasks, Quick Capture, Task Recurrence & Task Analytics', () => {
     expect(summary.tasksByProject[0]?.done).toBe(1);
     expect(summary.tasksByProject[0]?.overdue).toBe(1);
     expect(summary.tasksByArea[0]?.name).toBe('Ngoại ngữ');
+  });
+
+  it('includes KnowledgeVerse in starter catalog v3 with verified routes and computes honest per-app stats', () => {
+    expect(STARTER_CATALOG_VERSION).toBe(3);
+    const kv = STARTER_APP_CATALOG.find((a) => a.key === 'knowledgeverse');
+    expect(kv?.url).toBe('https://knowledgeverse.hanpath.workers.dev/');
+    expect(kv?.iconType).toBe('favicon');
+    expect(kv?.iconValue).toBe('https://knowledgeverse.hanpath.workers.dev/icons/logo.svg');
+    expect(kv?.shortcuts.length).toBeGreaterThanOrEqual(11);
+    expect(kv?.shortcuts.some((s) => s.pathOrUrl === '/labs')).toBe(true);
+    expect(kv?.shortcuts.some((s) => s.pathOrUrl === '/random')).toBe(false);
+    expect(STARTER_GOAL_TEMPLATES.length).toBeGreaterThanOrEqual(6);
+
+    expect(normalizeAppUrl('https://knowledgeverse.hanpath.workers.dev')).toBe(
+      'https://knowledgeverse.hanpath.workers.dev/',
+    );
+    expect(normalizeAppUrl('https://knowledgeverse.hanpath.workers.dev/')).toBe(
+      'https://knowledgeverse.hanpath.workers.dev/',
+    );
+
+    const parsedGoalPatch = UpdateGoalSchema.parse({ isActive: false });
+    expect(parsedGoalPatch.isActive).toBe(false);
+    expect(parsedGoalPatch.title).toBeUndefined();
+
+    const parsedQuick = parseQuickCaptureText(
+      'Đọc bài trên Vũ trụ tri thức hôm nay 20:00 #khoahoc',
+      [
+        {
+          id: 'app-kv',
+          userId: 'u1',
+          catalogKey: 'knowledgeverse',
+          categoryId: null,
+          name: 'KnowledgeVerse',
+          description: '',
+          url: 'https://knowledgeverse.hanpath.workers.dev/',
+          urlConfigured: true,
+          repoUrl: null,
+          docsUrl: null,
+          iconType: 'favicon',
+          iconValue: 'https://knowledgeverse.hanpath.workers.dev/icons/logo.svg',
+          color: '#1D4ED8',
+          tags: ['vu-tru-tri-thuc'],
+          isPinned: true,
+          isFavorite: true,
+          isHidden: false,
+          isArchived: false,
+          sortOrder: 0,
+          lastOpenedAt: null,
+          devBranch: null,
+          devProvider: null,
+          devVersion: null,
+          devStatus: null,
+          devNotes: '',
+          version: 1,
+          createdAt: '',
+          updatedAt: '',
+        },
+      ],
+      'Asia/Ho_Chi_Minh',
+      Date.parse('2026-12-05T05:00:00Z'),
+    );
+    expect(parsedQuick.matchedAppId).toBe('app-kv');
+
+    const analytics = computeAnalyticsSummary({
+      apps: [
+        {
+          id: 'app-kv',
+          userId: 'u1',
+          categoryId: null,
+          name: 'KnowledgeVerse',
+          description: '',
+          url: 'https://knowledgeverse.hanpath.workers.dev/',
+          urlConfigured: true,
+          repoUrl: null,
+          docsUrl: null,
+          iconType: 'favicon',
+          iconValue: 'https://knowledgeverse.hanpath.workers.dev/icons/logo.svg',
+          color: '#1D4ED8',
+          tags: [],
+          isPinned: true,
+          isFavorite: true,
+          isHidden: false,
+          isArchived: false,
+          sortOrder: 0,
+          lastOpenedAt: null,
+          devBranch: null,
+          devProvider: null,
+          devVersion: null,
+          devStatus: null,
+          devNotes: '',
+          version: 1,
+          createdAt: '',
+          updatedAt: '',
+        },
+      ],
+      activities: [
+        {
+          id: 'act-1',
+          userId: 'u1',
+          appId: 'app-kv',
+          eventType: 'app_opened',
+          sourceType: 'app_launch',
+          durationSeconds: 0,
+          metadata: {},
+          occurredAt: '2026-12-05T05:00:00.000Z',
+        },
+        {
+          id: 'act-2',
+          userId: 'u1',
+          appId: 'app-kv',
+          eventType: 'goal_checkin',
+          sourceType: 'goal_checkin',
+          durationSeconds: 0,
+          metadata: {},
+          occurredAt: '2026-12-05T05:05:00.000Z',
+        },
+      ],
+      focusSessions: [
+        {
+          id: 'fs-1',
+          userId: 'u1',
+          appId: 'app-kv',
+          mode: 'custom',
+          plannedMinutes: 10,
+          actualSeconds: 600,
+          status: 'completed',
+          startedAt: '2026-12-05T04:50:00.000Z',
+          pausedAt: null,
+          accumulatedPausedSeconds: 0,
+          endedAt: '2026-12-05T05:00:00.000Z',
+          note: '',
+          createdAt: '2026-12-05T04:50:00.000Z',
+        },
+      ],
+      occurrences: [],
+      goals: [],
+      documents: [
+        {
+          id: 'doc-kv-1',
+          userId: 'u1',
+          collectionId: null,
+          title: 'Bài học les-02-01',
+          url: 'https://knowledgeverse.hanpath.workers.dev/lesson/les-02-01',
+          normalizedUrl: 'https://knowledgeverse.hanpath.workers.dev/lesson/les-02-01',
+          docType: 'link',
+          description: '',
+          notes: '',
+          iconValue: 'BookOpen',
+          color: '#1D4ED8',
+          tags: ['knowledgeverse'],
+          sortOrder: 0,
+          isFavorite: false,
+          isPinned: false,
+          isArchived: false,
+          lastOpenedAt: null,
+          openCount: 0,
+          deletedAt: null,
+          version: 1,
+          createdAt: '',
+          updatedAt: '',
+        },
+      ],
+      timezone: 'Asia/Ho_Chi_Minh',
+      nowUtcMs: Date.parse('2026-12-05T06:00:00Z'),
+    });
+
+    expect(analytics.topApps[0]).toMatchObject({
+      appId: 'app-kv',
+      launches: 1,
+      focusSessionsCount: 1,
+      focusMinutes: 10,
+      goalCheckinsCount: 1,
+      savedDocumentsCount: 1,
+    });
   });
 });

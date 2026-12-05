@@ -24,6 +24,7 @@ import { isTaskOverdue } from '@shared/domain/analytics';
 import { formatCivilDate, getLocalParts } from '@shared/domain/recurrence';
 import type { Task, TaskPriority, TaskRecurrenceKind, TaskStatus } from '@shared/domain/types';
 import { GlyphIcon } from '../components/AppIcon';
+import { launchAppUrl } from '../components/AppLauncherModal';
 import { IconColorPicker } from '../components/IconColorPicker';
 import { ModalDialog } from '../components/ModalDialog';
 import { useAppState } from '../context/AppStateContext';
@@ -1047,9 +1048,20 @@ export function TasksPage() {
                               </span>
                             ) : null}
                             {app ? (
-                              <span className="rounded-md bg-[var(--primary-soft)] px-2 py-0.5 text-[var(--primary)]">
-                                {app.name}
-                              </span>
+                              app.url ? (
+                                <button
+                                  type="button"
+                                  onClick={() => launchAppUrl(app)}
+                                  className="inline-flex items-center gap-1 rounded-md bg-[var(--primary-soft)] px-2 py-0.5 text-[var(--primary)] hover:underline"
+                                >
+                                  <span>{app.name}</span>
+                                  <ExternalLink size={10} aria-hidden="true" />
+                                </button>
+                              ) : (
+                                <span className="rounded-md bg-[var(--primary-soft)] px-2 py-0.5 text-[var(--primary)]">
+                                  {app.name}
+                                </span>
+                              )
                             ) : null}
                             {subCount > 0 ? (
                               <span className="tabular-nums rounded-md bg-[var(--surface-subtle)] px-2 py-0.5 text-[var(--muted)]">

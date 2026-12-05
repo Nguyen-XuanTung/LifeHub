@@ -14,9 +14,9 @@ import {
   X,
 } from 'lucide-react';
 import { DOCUMENT_TYPE_META } from '@shared/domain/documents';
-import { isValidSafeWebUrl } from '@shared/domain/validation';
+import { isValidSafeWebUrl, resolveShortcutTargetUrl } from '@shared/domain/validation';
 import { useAppState } from '../context/AppStateContext';
-import { apiFetch } from '../lib/apiClient';
+import { launchAppUrl } from './AppLauncherModal';
 
 interface PaletteItem {
   id: string;
@@ -118,28 +118,39 @@ export function CommandPalette() {
     ];
 
     for (const app of apps.filter((a) => !a.isArchived)) {
+      const appKeywords = `${app.name} ${app.description} ${app.tags.join(' ')}`.toLowerCase();
       result.push({
         id: `app-${app.id}`,
         kindLabel: 'Ứng dụng',
         title: app.name,
         subtitle: app.url ?? 'Chưa cấu hình URL',
-        keywords: `${app.name} ${app.description} ${app.tags.join(' ')}`.toLowerCase(),
+        keywords: appKeywords,
         icon: app.url && isValidSafeWebUrl(app.url, true) ? ExternalLink : Grid2x2,
         onSelect: () => {
           closePalette();
           if (app.url && isValidSafeWebUrl(app.url, true)) {
-            if (navigator.onLine) {
-              void apiFetch(`/api/apps/${app.id}/launch`, {
-                method: 'POST',
-                json: { source: 'command_palette' },
-              }).catch(() => undefined);
-            }
-            window.open(app.url, '_blank', 'noopener,noreferrer');
+            launchAppUrl(app);
           } else {
             navigate('/apps');
           }
         },
       });
+      for (const sc of app.shortcuts ?? []) {
+        const scTarget = resolveShortcutTargetUrl(app.url, sc.pathOrUrl);
+        if (!scTarget) continue;
+        result.push({
+          id: `app-sc-${sc.id}`,
+          kindLabel: `Lối tắt · ${app.name}`,
+          title: `${sc.label} (${app.name})`,
+          subtitle: scTarget,
+          keywords: `${sc.label} ${sc.pathOrUrl} ${appKeywords}`.toLowerCase(),
+          icon: ExternalLink,
+          onSelect: () => {
+            closePalette();
+            launchAppUrl(app, sc);
+          },
+        });
+      }
     }
 
     for (const col of documentCollections.filter((c) => !c.deletedAt)) {

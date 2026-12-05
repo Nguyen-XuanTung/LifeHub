@@ -1,6 +1,7 @@
 import {
   STARTER_APP_CATALOG,
   STARTER_CATALOG_VERSION,
+  normalizeAppUrl,
 } from '../../shared/domain/starterCatalog';
 
 function slugifyCategory(name: string): string {
@@ -12,17 +13,6 @@ function slugifyCategory(name: string): string {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/(^-|-$)/g, '') || 'danh-muc'
   );
-}
-
-function normalizeWebUrl(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  try {
-    const parsed = new URL(raw.trim());
-    const pathname = parsed.pathname.replace(/\/+$/, '') || '/';
-    return `${parsed.origin.toLowerCase()}${pathname}`;
-  } catch {
-    return null;
-  }
 }
 
 export interface CatalogReconciliationResult {
@@ -128,11 +118,11 @@ export async function reconcileStarterCatalogForUser(
       continue;
     }
 
-    const tplNormalizedUrl = normalizeWebUrl(tpl.url);
+    const tplNormalizedUrl = normalizeAppUrl(tpl.url);
     const matchedApp = existingAppsRows.results.find((a) => {
       if (a.catalog_key && a.catalog_key === tpl.key) return true;
       if (a.repo_url && a.repo_url.toLowerCase() === tpl.repoUrl.toLowerCase()) return true;
-      if (tplNormalizedUrl && normalizeWebUrl(a.url) === tplNormalizedUrl) return true;
+      if (tplNormalizedUrl && normalizeAppUrl(a.url) === tplNormalizedUrl) return true;
       return false;
     });
 
@@ -194,7 +184,7 @@ export async function reconcileStarterCatalogForUser(
       .prepare(
         `INSERT OR IGNORE INTO applications
          (id, user_id, catalog_key, category_id, name, description, url, url_configured, repo_url, icon_type, icon_value, color, tags_json, is_pinned, is_favorite, sort_order, dev_branch, dev_provider, dev_status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'lucide', ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
       )
       .bind(
         appId,
@@ -206,6 +196,7 @@ export async function reconcileStarterCatalogForUser(
         tpl.url,
         tpl.url ? 1 : 0,
         tpl.repoUrl,
+        tpl.iconType ?? 'lucide',
         tpl.iconValue,
         tpl.color,
         JSON.stringify(tpl.tags),

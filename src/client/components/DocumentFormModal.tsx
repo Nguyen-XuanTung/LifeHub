@@ -3,6 +3,7 @@ import { AlertTriangle, ExternalLink, Info } from 'lucide-react';
 import {
   DOCUMENT_TYPE_META,
   detectDocumentTypeFromUrl,
+  detectKnowledgeVerseResource,
   findDuplicateDocuments,
   suggestDocumentTitleFromUrl,
 } from '@shared/domain/documents';
@@ -78,6 +79,7 @@ function DocumentFormBody({
   const { documentCollections, documents, createDocument, updateDocument, openDocument } = useAppState();
 
   const initUrl = initial?.url ?? '';
+  const kvInit = initUrl && isValidDocumentUrl(initUrl) ? detectKnowledgeVerseResource(initUrl) : null;
   const detectedInit = initUrl && isValidDocumentUrl(initUrl) ? detectDocumentTypeFromUrl(initUrl) : 'link';
   const resolvedInitType = initial?.docType ?? detectedInit;
   const initMeta = DOCUMENT_TYPE_META[resolvedInitType];
@@ -91,9 +93,15 @@ function DocumentFormBody({
   const [collectionId, setCollectionId] = useState(initial?.collectionId ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');
   const [notes, setNotes] = useState(initial?.notes ?? '');
-  const [tagsText, setTagsText] = useState(() => (initial?.tags ?? []).join(', '));
-  const [iconValue, setIconValue] = useState(initial?.iconValue ?? initMeta.defaultIcon);
-  const [color, setColor] = useState(initial?.color ?? initMeta.defaultColor);
+  const [tagsText, setTagsText] = useState(() =>
+    (initial?.tags && initial.tags.length > 0 ? initial.tags : kvInit?.suggestedTags ?? []).join(', '),
+  );
+  const [iconValue, setIconValue] = useState(
+    initial?.iconValue ?? kvInit?.suggestedIcon ?? initMeta.defaultIcon,
+  );
+  const [color, setColor] = useState(
+    initial?.color ?? kvInit?.suggestedColor ?? initMeta.defaultColor,
+  );
   const [iconColorOverridden, setIconColorOverridden] = useState(Boolean(initial?.id));
   const [isFavorite, setIsFavorite] = useState(Boolean(initial?.isFavorite));
   const [isPinned, setIsPinned] = useState(Boolean(initial?.isPinned));
@@ -119,11 +127,15 @@ function DocumentFormBody({
 
     if (!docTypeOverridden && isValidDocumentUrl(nextUrl)) {
       const detected = detectDocumentTypeFromUrl(nextUrl);
+      const kvMeta = detectKnowledgeVerseResource(nextUrl);
       setDocType(detected);
       if (!iconColorOverridden) {
         const meta = DOCUMENT_TYPE_META[detected];
-        setIconValue(meta.defaultIcon);
-        setColor(meta.defaultColor);
+        setIconValue(kvMeta?.suggestedIcon ?? meta.defaultIcon);
+        setColor(kvMeta?.suggestedColor ?? meta.defaultColor);
+      }
+      if (!tagsText.trim() && kvMeta?.suggestedTags.length) {
+        setTagsText(kvMeta.suggestedTags.join(', '));
       }
       if (!title.trim()) {
         const suggested = suggestDocumentTitleFromUrl(nextUrl);
@@ -131,6 +143,11 @@ function DocumentFormBody({
       }
     }
   }
+
+  const kvResourceMeta = useMemo(
+    () => (isValidDocumentUrl(url) ? detectKnowledgeVerseResource(url) : null),
+    [url],
+  );
 
   function handleDocTypeChange(nextType: DocumentType) {
     setDocType(nextType);
@@ -224,7 +241,8 @@ function DocumentFormBody({
         />
         {isValidDocumentUrl(url) ? (
           <p className="mt-1 text-xs text-[var(--primary)]">
-            Nhận diện loại tài liệu: {DOCUMENT_TYPE_META[docType].label}
+            Nhận diện loại tài liệu:{' '}
+            {kvResourceMeta ? kvResourceMeta.resourceLabel : DOCUMENT_TYPE_META[docType].label}
           </p>
         ) : null}
       </div>

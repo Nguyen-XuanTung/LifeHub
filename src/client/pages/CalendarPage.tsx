@@ -17,8 +17,13 @@ import {
   Upload,
 } from 'lucide-react';
 import { parseCivilDate, zonedWallClockToUtcMs } from '@shared/domain/recurrence';
-import { STARTER_REMINDER_TEMPLATES } from '@shared/domain/starterCatalog';
-import type { CalendarEvent, Reminder, ScheduleKind } from '@shared/domain/types';
+import {
+  STARTER_GOAL_TEMPLATES,
+  STARTER_REMINDER_TEMPLATES,
+} from '@shared/domain/starterCatalog';
+import type { CalendarEvent, Goal, Reminder, ScheduleKind } from '@shared/domain/types';
+import { isValidSafeWebUrl } from '@shared/domain/validation';
+import { launchAppUrl } from '../components/AppLauncherModal';
 import { ModalDialog } from '../components/ModalDialog';
 import { useAppState } from '../context/AppStateContext';
 import { ApiError, apiFetch } from '../lib/apiClient';
@@ -106,20 +111,28 @@ export function CalendarPage() {
   const [remMonthDay, setRemMonthDay] = useState(1);
   const [remInactivityHours, setRemInactivityHours] = useState(48);
   const [remAppId, setRemAppId] = useState('');
+  const [remShortcutId, setRemShortcutId] = useState('');
   const [remGoalId, setRemGoalId] = useState('');
   const [remDocumentId, setRemDocumentId] = useState('');
   const [remPriority, setRemPriority] = useState<'low' | 'normal' | 'high'>('normal');
   const [remError, setRemError] = useState<string | null>(null);
 
-  // Goal modal
+  // Goal modal & templates
   const [goalOpen, setGoalOpen] = useState(false);
+  const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
   const [goalTitle, setGoalTitle] = useState('');
   const [goalPeriod, setGoalPeriod] = useState<'daily' | 'weekly' | 'monthly'>('daily');
   const [goalTarget, setGoalTarget] = useState(1);
   const [goalUnit, setGoalUnit] = useState('phiên');
   const [goalAppId, setGoalAppId] = useState('');
+  const [goalTemplatesOpen, setGoalTemplatesOpen] = useState(false);
 
   const [templatesOpen, setTemplatesOpen] = useState(false);
+
+  const selectedReminderApp = useMemo(
+    () => (remAppId ? apps.find((a) => a.id === remAppId) ?? null : null),
+    [apps, remAppId],
+  );
 
   const visibleEvents = useMemo(() => {
     if (tab === 'deadlines') {
@@ -287,6 +300,7 @@ export function CalendarPage() {
     setRemMonthDay(1);
     setRemInactivityHours(48);
     setRemAppId('');
+    setRemShortcutId('');
     setRemGoalId('');
     setRemDocumentId('');
     setRemPriority('normal');
@@ -306,6 +320,7 @@ export function CalendarPage() {
     setRemMonthDay(r.monthDay ?? 1);
     setRemInactivityHours(r.inactivityHours ?? 48);
     setRemAppId(r.appId ?? '');
+    setRemShortcutId(r.shortcutId ?? '');
     setRemGoalId(r.goalId ?? '');
     setRemDocumentId(r.documentId ?? '');
     setRemPriority(r.priority);
@@ -329,6 +344,7 @@ export function CalendarPage() {
         remKind === 'inactivity' || remKind === 'before_deadline' ? remInactivityHours : null,
       startDate: remStartDate,
       appId: remAppId || null,
+      shortcutId: remAppId ? (remShortcutId || null) : null,
       goalId: remGoalId || null,
       documentId: remDocumentId || null,
       priority: remPriority,
@@ -372,7 +388,11 @@ export function CalendarPage() {
     const tpl = STARTER_REMINDER_TEMPLATES.find((t) => t.key === key);
     if (!tpl) return;
     const matchedApp = tpl.appKey
-      ? apps.find((a) => a.name.toLowerCase().includes(tpl.appKey!))
+      ? apps.find(
+          (a) =>
+            a.catalogKey === tpl.appKey ||
+            a.name.toLowerCase().includes(tpl.appKey!),
+        )
       : null;
 
     await apiFetch('/api/reminders', {
@@ -392,20 +412,80 @@ export function CalendarPage() {
     await refreshAll();
   }
 
+  function openNewGoalModal() {
+    setEditingGoalId(null);
+    setGoalTitle('');
+    setGoalPeriod('daily');
+    setGoalTarget(1);
+    setGoalUnit('phiên');
+    setGoalAppId('');
+    setGoalOpen(true);
+  }
+
+  function openEditGoalModal(g: Goal) {
+    setEditingGoalId(g.id);
+    setGoalTitle(g.title);
+    setGoalPeriod(g.periodType);
+    setGoalTarget(g.targetCount);
+    setGoalUnit(g.unit);
+    setGoalAppId(g.appId ?? '');
+    setGoalOpen(true);
+  }
+
   async function handleSaveGoal(e: React.FormEvent) {
     e.preventDefault();
+    const payload = {
+      title: goalTitle.trim(),
+      periodType: goalPeriod,
+      targetCount: goalTarget,
+      unit: goalUnit.trim() || 'phiên',
+      appId: goalAppId || null,
+    };
+    if (editingGoalId) {
+      await apiFetch(`/api/goals/${encodeURIComponent(editingGoalId)}`, {
+        method: 'PATCH',
+        json: payload,
+      });
+    } else {
+      await apiFetch('/api/goals', { method: 'POST', json: payload });
+    }
+    setEditingGoalId(null);
+    setGoalTitle('');
+    setGoalOpen(false);
+    await refreshAll();
+  }
+
+  async function handleToggleGoalActive(g: Goal) {
+    await apiFetch(`/api/goals/${encodeURIComponent(g.id)}`, {
+      method: 'PATCH',
+      json: { isActive: !g.isActive },
+    });
+    await refreshAll();
+  }
+
+  async function handleCreateGoalFromTemplate(key: string) {
+    const tpl = STARTER_GOAL_TEMPLATES.find((t) => t.key === key);
+    if (!tpl) return;
+    const matchedApp = tpl.appKey
+      ? apps.find(
+          (a) =>
+            a.catalogKey === tpl.appKey ||
+            a.name.toLowerCase().includes(tpl.appKey!),
+        )
+      : null;
+
     await apiFetch('/api/goals', {
       method: 'POST',
       json: {
-        title: goalTitle.trim(),
-        periodType: goalPeriod,
-        targetCount: goalTarget,
-        unit: goalUnit.trim() || 'phiên',
-        appId: goalAppId || null,
+        title: tpl.title,
+        description: tpl.description,
+        periodType: tpl.periodType,
+        targetCount: tpl.targetCount,
+        unit: tpl.unit,
+        appId: matchedApp?.id ?? null,
       },
     });
-    setGoalTitle('');
-    setGoalOpen(false);
+    setGoalTemplatesOpen(false);
     await refreshAll();
   }
 
@@ -703,41 +783,108 @@ export function CalendarPage() {
 
       {/* Goals section */}
       <section className="lh-card p-4 sm:p-5" aria-labelledby="goals-section-heading">
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Target size={18} className="text-[var(--primary)]" aria-hidden="true" />
             <h2 id="goals-section-heading" className="text-base font-semibold">
               Mục tiêu cá nhân
             </h2>
           </div>
-          <button type="button" className="lh-btn-secondary min-h-[38px] px-3 text-xs" onClick={() => setGoalOpen(true)}>
-            <Plus size={14} aria-hidden="true" />
-            <span>Thêm mục tiêu</span>
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="lh-btn-secondary min-h-[38px] px-3 text-xs"
+              onClick={() => setGoalTemplatesOpen(true)}
+            >
+              <Sparkles size={14} aria-hidden="true" />
+              <span>Mẫu mục tiêu</span>
+            </button>
+            <button
+              type="button"
+              className="lh-btn-secondary min-h-[38px] px-3 text-xs"
+              onClick={openNewGoalModal}
+            >
+              <Plus size={14} aria-hidden="true" />
+              <span>Thêm mục tiêu</span>
+            </button>
+          </div>
         </div>
 
         {goals.length === 0 ? (
-          <p className="text-sm text-[var(--muted)]">Chưa có mục tiêu nào.</p>
+          <p className="text-sm text-[var(--muted)]">
+            Chưa có mục tiêu nào. Bạn có thể tự tạo hoặc chọn từ nhóm Mẫu mục tiêu khám phá tri thức.
+          </p>
         ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {goals.map((g) => (
-              <div key={g.id} className="lh-surface-subtle flex items-center justify-between gap-3 p-3.5">
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-semibold">{g.title}</div>
-                  <div className="mt-0.5 text-xs text-[var(--muted)]">
-                    {g.currentPeriodCount ?? 0}/{g.targetCount} {g.unit} ({g.periodType === 'daily' ? 'Hằng ngày' : g.periodType === 'weekly' ? 'Hằng tuần' : 'Hằng tháng'})
+            {goals.map((g) => {
+              const goalApp = g.appId ? apps.find((a) => a.id === g.appId) : null;
+              const goalAppReady = Boolean(goalApp?.url && isValidSafeWebUrl(goalApp.url, true));
+              return (
+                <div key={g.id} className="lh-surface-subtle flex items-center justify-between gap-2 p-3.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-sm font-semibold">{g.title}</span>
+                      {!g.isActive ? (
+                        <span className="shrink-0 rounded bg-[var(--surface)] px-1.5 py-0.5 text-[10px] text-[var(--muted)]">
+                          Tạm dừng
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="mt-0.5 text-xs text-[var(--muted)]">
+                      {g.currentPeriodCount ?? 0}/{g.targetCount} {g.unit} (
+                      {g.periodType === 'daily'
+                        ? 'Hằng ngày'
+                        : g.periodType === 'weekly'
+                          ? 'Hằng tuần'
+                          : 'Hằng tháng'}
+                      ){goalApp ? ` · ${goalApp.name}` : ''}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    {goalApp && goalAppReady ? (
+                      <button
+                        type="button"
+                        onClick={() => launchAppUrl(goalApp, undefined, () => void refreshAll())}
+                        aria-label={`Mở ${goalApp.name} từ mục tiêu ${g.title}`}
+                        title={`Mở ${goalApp.name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--primary)] hover:bg-[var(--primary-soft)]"
+                      >
+                        <ExternalLink size={14} />
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleGoalActive(g)}
+                      aria-label={g.isActive ? `Tạm dừng mục tiêu ${g.title}` : `Tiếp tục mục tiêu ${g.title}`}
+                      title={g.isActive ? 'Tạm dừng' : 'Tiếp tục'}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--surface)]"
+                    >
+                      {g.isActive ? <Pause size={14} /> : <Play size={14} />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEditGoalModal(g)}
+                      aria-label={`Sửa mục tiêu ${g.title}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface)]"
+                    >
+                      <Pencil size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void apiFetch(`/api/goals/${encodeURIComponent(g.id)}`, { method: 'DELETE' }).then(
+                          () => refreshAll(),
+                        )
+                      }
+                      aria-label={`Xóa mục tiêu ${g.title}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--danger)] hover:bg-[var(--danger-soft)]"
+                    >
+                      <Trash2 size={14} />
+                    </button>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void apiFetch(`/api/goals/${encodeURIComponent(g.id)}`, { method: 'DELETE' }).then(() => refreshAll())}
-                  aria-label={`Xóa mục tiêu ${g.title}`}
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--danger)] hover:bg-[var(--danger-soft)]"
-                >
-                  <Trash2 size={14} />
-                </button>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
@@ -947,7 +1094,14 @@ export function CalendarPage() {
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <label className="block text-xs font-medium text-[var(--text-secondary)]">
               Ứng dụng liên kết
-              <select value={remAppId} onChange={(e) => setRemAppId(e.target.value)} className="lh-input mt-1">
+              <select
+                value={remAppId}
+                onChange={(e) => {
+                  setRemAppId(e.target.value);
+                  setRemShortcutId('');
+                }}
+                className="lh-input mt-1"
+              >
                 <option value="">Nhắc nhở cá nhân</option>
                 {apps.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -956,6 +1110,23 @@ export function CalendarPage() {
                 ))}
               </select>
             </label>
+            {selectedReminderApp && (selectedReminderApp.shortcuts?.length ?? 0) > 0 ? (
+              <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                Lối tắt ứng dụng
+                <select
+                  value={remShortcutId}
+                  onChange={(e) => setRemShortcutId(e.target.value)}
+                  className="lh-input mt-1"
+                >
+                  <option value="">Trang chính ứng dụng</option>
+                  {(selectedReminderApp.shortcuts ?? []).map((sc) => (
+                    <option key={sc.id} value={sc.id}>
+                      {sc.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
             <label className="block text-xs font-medium text-[var(--text-secondary)]">
               Tài liệu liên kết
               <select
@@ -1028,7 +1199,14 @@ export function CalendarPage() {
       </ModalDialog>
 
       {/* Goal Modal */}
-      <ModalDialog open={goalOpen} onOpenChange={setGoalOpen} title="Tạo mục tiêu mới">
+      <ModalDialog
+        open={goalOpen}
+        onOpenChange={(o) => {
+          setGoalOpen(o);
+          if (!o) setEditingGoalId(null);
+        }}
+        title={editingGoalId ? 'Chỉnh sửa mục tiêu' : 'Tạo mục tiêu mới'}
+      >
         <form onSubmit={(e) => void handleSaveGoal(e)} className="space-y-3">
           <label className="block text-xs font-medium text-[var(--text-secondary)]">
             Tên mục tiêu *
@@ -1065,9 +1243,40 @@ export function CalendarPage() {
           </label>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" className="lh-btn-secondary" onClick={() => setGoalOpen(false)}>Hủy</button>
-            <button type="submit" className="lh-btn-primary">Lưu mục tiêu</button>
+            <button type="submit" className="lh-btn-primary">
+              {editingGoalId ? 'Lưu thay đổi' : 'Lưu mục tiêu'}
+            </button>
           </div>
         </form>
+      </ModalDialog>
+
+      {/* Goal Templates Modal (Opt-in KnowledgeVerse Discovery Goals) */}
+      <ModalDialog
+        open={goalTemplatesOpen}
+        onOpenChange={setGoalTemplatesOpen}
+        title="Mẫu mục tiêu khám phá tri thức"
+        description="Chọn mục tiêu tùy chọn để thêm vào lịch theo dõi thủ công. LifeHub không tự động tạo mục tiêu khi chưa được bạn chọn."
+      >
+        <div className="space-y-2.5">
+          {STARTER_GOAL_TEMPLATES.map((tpl) => (
+            <div key={tpl.key} className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] p-3">
+              <div className="min-w-0">
+                <div className="text-sm font-semibold">{tpl.title}</div>
+                <p className="mt-0.5 text-xs text-[var(--muted)]">{tpl.description}</p>
+                <div className="mt-1 text-[11px] font-medium text-[var(--primary)]">
+                  {tpl.targetCount} {tpl.unit} ({tpl.periodType === 'daily' ? 'Hằng ngày' : tpl.periodType === 'weekly' ? 'Hằng tuần' : 'Hằng tháng'})
+                </div>
+              </div>
+              <button
+                type="button"
+                className="lh-btn-secondary min-h-[38px] shrink-0 px-3 text-xs"
+                onClick={() => void handleCreateGoalFromTemplate(tpl.key)}
+              >
+                Thêm
+              </button>
+            </div>
+          ))}
+        </div>
       </ModalDialog>
 
       {/* Unused icon import safeguard */}

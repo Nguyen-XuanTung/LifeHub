@@ -600,10 +600,17 @@ describe('LifeHub Worker & D1 Integration Suite', () => {
     const listJson = (await listRes.json()) as {
       apps: Array<{ id: string; name: string; catalogKey?: string | null; url: string | null }>;
     };
-    expect(listJson.apps.length).toBe(5);
+    expect(listJson.apps.length).toBe(6);
     const catalogKeys = new Set(listJson.apps.map((a) => a.catalogKey));
     expect(catalogKeys).toEqual(
-      new Set(['ieltspathway', 'hanpath', 'lingowild', 'systemlab', 'learnaiwithtung']),
+      new Set([
+        'ieltspathway',
+        'hanpath',
+        'lingowild',
+        'systemlab',
+        'learnaiwithtung',
+        'knowledgeverse',
+      ]),
     );
   });
 
@@ -655,7 +662,7 @@ describe('LifeHub Worker & D1 Integration Suite', () => {
       ...extra,
     });
 
-    // First sync pull reconciles missing 4 official apps, backfills IELTSPathway URL + catalogKey, preserves custom name & custom app
+    // First sync pull reconciles missing 5 official apps (including KnowledgeVerse), backfills IELTSPathway URL + catalogKey, preserves custom name & custom app
     const pull1 = await worker.fetch(
       new Request('http://127.0.0.1:8787/api/sync/pull', { headers: legacyHeaders() }),
       env,
@@ -671,7 +678,7 @@ describe('LifeHub Worker & D1 Integration Suite', () => {
         isArchived: boolean;
       }>;
     };
-    expect(pull1Data.applications.length).toBe(6);
+    expect(pull1Data.applications.length).toBe(7);
 
     const reconciledIelts = pull1Data.applications.find((a) => a.id === 'legacy-ielts');
     expect(reconciledIelts?.name).toBe('IELTS của tôi');
@@ -708,7 +715,7 @@ describe('LifeHub Worker & D1 Integration Suite', () => {
     const pull2Data = (await pull2.json()) as {
       applications: Array<{ id: string; catalogKey?: string | null; isArchived: boolean }>;
     };
-    expect(pull2Data.applications.length).toBe(5);
+    expect(pull2Data.applications.length).toBe(6);
     expect(pull2Data.applications.some((a) => a.catalogKey === 'lingowild')).toBe(false);
     expect(pull2Data.applications.find((a) => a.catalogKey === 'systemlab')?.isArchived).toBe(true);
 
@@ -731,7 +738,7 @@ describe('LifeHub Worker & D1 Integration Suite', () => {
     const pull3Data = (await pull3.json()) as {
       applications: Array<{ id: string; name: string; catalogKey?: string | null; isArchived: boolean }>;
     };
-    expect(pull3Data.applications.length).toBe(6);
+    expect(pull3Data.applications.length).toBe(7);
     expect(pull3Data.applications.some((a) => a.catalogKey === 'lingowild')).toBe(true);
     expect(pull3Data.applications.find((a) => a.id === 'legacy-ielts')?.name).toBe('IELTS của tôi');
     expect(pull3Data.applications.find((a) => a.catalogKey === 'systemlab')?.isArchived).toBe(true);
@@ -1625,5 +1632,284 @@ describe('LifeHub Worker & D1 Integration Suite', () => {
       .bind('sentinel-app1')
       .first<{ name: string }>();
     expect(sentinel?.name).toBe('PreUpgradeApp');
-  });
+  }, 15_000);
+
+  it('integrates KnowledgeVerse idempotently across v2 legacy upgrades, shortcuts, goals, reminders, focus, analytics, backup and sync', async () => {
+    const appsRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/apps', { headers: authedHeaders() }),
+      env,
+    );
+    expect(appsRes.status).toBe(200);
+    const { apps } = (await appsRes.json()) as {
+      apps: Array<{
+        id: string;
+        catalogKey: string | null;
+        name: string;
+        url: string | null;
+        iconType: string;
+        iconValue: string;
+        color: string;
+        version: number;
+        shortcuts?: Array<{ id: string; label: string; pathOrUrl: string; sortOrder: number }>;
+      }>;
+    };
+
+    const kv = apps.find((a) => a.catalogKey === 'knowledgeverse');
+    expect(kv).toBeTruthy();
+    expect(kv?.url).toBe('https://knowledgeverse.hanpath.workers.dev/');
+    expect(kv?.iconType).toBe('favicon');
+    expect(kv?.iconValue).toBe('https://knowledgeverse.hanpath.workers.dev/icons/logo.svg');
+    expect(kv?.color).toBe('#1D4ED8');
+    expect((kv?.shortcuts ?? []).length).toBeGreaterThanOrEqual(11);
+    expect(kv?.shortcuts?.some((s) => s.pathOrUrl === '/labs')).toBe(true);
+    expect(kv?.shortcuts?.some((s) => s.pathOrUrl === '/maps')).toBe(true);
+
+    // Duplicate app URL creation returns 409 DUPLICATE_APP_URL
+    const dupAppRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/apps', {
+        method: 'POST',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          name: 'KnowledgeVerse Duplicate',
+          url: 'https://knowledgeverse.hanpath.workers.dev',
+        }),
+      }),
+      env,
+    );
+    expect(dupAppRes.status).toBe(409);
+
+    // Shortcut edit + reorder
+    const videoSc = kv!.shortcuts!.find((s) => s.pathOrUrl === '/videos')!;
+    const editScRes = await worker.fetch(
+      new Request(`http://127.0.0.1:8787/api/shortcuts/${videoSc.id}`, {
+        method: 'PATCH',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ label: 'Video tuyển chọn' }),
+      }),
+      env,
+    );
+    expect(editScRes.status).toBe(200);
+
+    const reversedScIds = [...kv!.shortcuts!].reverse().map((s) => s.id);
+    const reorderScRes = await worker.fetch(
+      new Request(`http://127.0.0.1:8787/api/apps/${kv!.id}/shortcuts/reorder`, {
+        method: 'PUT',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ orderedIds: reversedScIds }),
+      }),
+      env,
+    );
+    expect(reorderScRes.status).toBe(200);
+
+    // Goal create, PATCH edit/pause, manual check-in + Focus + Reminder with shortcutId + Document link + Analytics
+    const goalRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/goals', {
+        method: 'POST',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          appId: kv!.id,
+          title: 'Đọc một bài mới mỗi ngày',
+          periodType: 'daily',
+          targetCount: 1,
+          unit: 'bài',
+        }),
+      }),
+      env,
+    );
+    expect(goalRes.status).toBe(201);
+    const { goal: kvGoal } = (await goalRes.json()) as { goal: { id: string } };
+
+    const goalPatchRes = await worker.fetch(
+      new Request(`http://127.0.0.1:8787/api/goals/${kvGoal.id}`, {
+        method: 'PATCH',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ targetCount: 2, isActive: false }),
+      }),
+      env,
+    );
+    expect(goalPatchRes.status).toBe(200);
+    const { goal: patchedGoal } = (await goalPatchRes.json()) as {
+      goal: { targetCount: number; isActive: boolean; title: string };
+    };
+    expect(patchedGoal.targetCount).toBe(2);
+    expect(patchedGoal.isActive).toBe(false);
+    expect(patchedGoal.title).toBe('Đọc một bài mới mỗi ngày');
+
+    await worker.fetch(
+      new Request(`http://127.0.0.1:8787/api/goals/${kvGoal.id}/checkin`, {
+        method: 'POST',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ countDelta: 1 }),
+      }),
+      env,
+    );
+
+    const remRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/reminders', {
+        method: 'POST',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          appId: kv!.id,
+          shortcutId: videoSc.id,
+          title: 'Đến giờ khám phá một kiến thức mới',
+          scheduleKind: 'daily',
+          localTime: '08:00',
+          startDate: '2026-12-05',
+        }),
+      }),
+      env,
+    );
+    expect(remRes.status).toBe(201);
+    const { reminder: kvRem } = (await remRes.json()) as {
+      reminder: { id: string; shortcutId: string | null };
+    };
+    expect(kvRem.shortcutId).toBe(videoSc.id);
+
+    // Verify occurrence handoff resolves the KnowledgeVerse app & shortcut
+    const nowIso = new Date().toISOString();
+    const occId = 'occ-kv-handoff-1';
+    await env.DB.prepare(
+      `INSERT INTO reminder_occurrences (id, user_id, reminder_id, idempotency_key, scheduled_for_utc, status, expires_at, created_at)
+       VALUES (?, (SELECT id FROM users WHERE email = 'owner@lifehub.local'), ?, 'kv-handoff-idem-1', ?, 'pending', '2099-01-01T00:00:00.000Z', ?)`,
+    )
+      .bind(occId, kvRem.id, nowIso, nowIso)
+      .run();
+
+    const handoffRes = await worker.fetch(
+      new Request(`http://127.0.0.1:8787/api/reminders/occurrences/${occId}`, {
+        headers: authedHeaders(),
+      }),
+      env,
+    );
+    expect(handoffRes.status).toBe(200);
+    const handoffJson = (await handoffRes.json()) as {
+      app: { id: string } | null;
+      shortcut: { id: string; pathOrUrl: string } | null;
+    };
+    expect(handoffJson.app?.id).toBe(kv!.id);
+    expect(handoffJson.shortcut?.pathOrUrl).toBe('/videos');
+
+    // Save KnowledgeVerse lesson document + completed task + completed focus session -> Analytics reflects counts cleanly
+    const kvDocRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/documents', {
+        method: 'POST',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          title: 'Bài học les-02-01',
+          url: 'https://knowledgeverse.hanpath.workers.dev/lesson/les-02-01',
+        }),
+      }),
+      env,
+    );
+    expect(kvDocRes.status).toBe(201);
+
+    const analyticsRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/analytics/summary', { headers: authedHeaders() }),
+      env,
+    );
+    expect(analyticsRes.status).toBe(200);
+    const analyticsJson = (await analyticsRes.json()) as {
+      summary: { topApps: Array<{ appId: string; savedDocumentsCount: number; goalCheckinsCount: number }> };
+    };
+    const kvStat = analyticsJson.summary.topApps.find((s) => s.appId === kv!.id);
+    expect(kvStat?.savedDocumentsCount).toBe(1);
+    expect(kvStat?.goalCheckinsCount).toBe(1);
+
+    // Backup export + import skips duplicates and preserves favicon iconType
+    const exportRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/backup/export', { headers: authedHeaders() }),
+      env,
+    );
+    expect(exportRes.status).toBe(200);
+    const backup = (await exportRes.json()) as {
+      schemaVersion: string;
+      data: { applications: Array<{ catalogKey?: string | null; iconType: string }> };
+    };
+    const exportedKv = backup.data.applications.find((a) => a.catalogKey === 'knowledgeverse');
+    expect(exportedKv?.iconType).toBe('favicon');
+
+    const importRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/backup/import', {
+        method: 'POST',
+        headers: authedHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(backup),
+      }),
+      env,
+    );
+    expect(importRes.status).toBe(200);
+
+    const appsAfterBackupRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/apps', { headers: authedHeaders() }),
+      env,
+    );
+    const appsAfterBackup = (await appsAfterBackupRes.json()) as {
+      apps: Array<{ catalogKey?: string | null }>;
+    };
+    expect(appsAfterBackup.apps.filter((a) => a.catalogKey === 'knowledgeverse')).toHaveLength(1);
+
+    // Simulate legacy v2 user upgrading to v3: keeps custom apps & order, adds ONLY missing KnowledgeVerse without touching custom edits
+    const v2UserId = 'legacy-v2-upgrade-user';
+    const v2Token = 'legacy-v2-session-token-abcdef123456';
+    const v2Digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v2Token));
+    const v2Hash = Buffer.from(v2Digest)
+      .toString('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/g, '');
+
+    await env.DB.prepare(
+      `INSERT INTO users (id, email, display_name, created_at, updated_at) VALUES (?, 'v2@lifehub.local', 'V2 User', ?, ?)`,
+    )
+      .bind(v2UserId, nowIso, nowIso)
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO sessions (id, user_id, token_hash, device_label, expires_at, last_seen_at, created_at) VALUES ('v2-sess', ?, ?, 'V2 Browser', '2099-01-01T00:00:00.000Z', ?, ?)`,
+    )
+      .bind(v2UserId, v2Hash, nowIso, nowIso)
+      .run();
+
+    // Seed all 5 v2 catalog apps with user customization & v2 catalog_sync_state
+    const v2Keys = [
+      ['ieltspathway', 'IELTSPathway Tùy chỉnh', 'https://ielts-pathway.hanpath.workers.dev/', 0],
+      ['hanpath', 'HanPath', 'https://hanpath.hanpath.workers.dev/', 1],
+      ['lingowild', 'LingoWild', 'https://nguyen-xuantung.github.io/Pokemon/', 2],
+      ['systemlab', 'SystemLab', 'https://nguyen-xuantung.github.io/SystemLab/', 3],
+      ['learnaiwithtung', 'Học AI with Tùng', 'https://nguyen-xuantung.github.io/LearnAIWithTung/', 4],
+    ] as const;
+    for (const [k, name, url, sortOrd] of v2Keys) {
+      await env.DB.prepare(
+        `INSERT INTO applications (id, user_id, catalog_key, name, url, url_configured, icon_type, icon_value, color, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 1, 'lucide', 'Star', '#123456', ?, ?, ?)`,
+      )
+        .bind(`v2-${k}`, v2UserId, k, name, url, sortOrd, nowIso, nowIso)
+        .run();
+      await env.DB.prepare(
+        `INSERT INTO catalog_sync_state (user_id, catalog_key, catalog_version, status, updated_at) VALUES (?, ?, 2, 'active', ?)`,
+      )
+        .bind(v2UserId, k, nowIso)
+        .run();
+    }
+
+    const v2Headers = {
+      Cookie: `lh_session=${v2Token}; lh_csrf=v2-csrf`,
+      'X-CSRF-Token': 'v2-csrf',
+      Origin: 'http://127.0.0.1:8787',
+    };
+    const v2AppsRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/apps', { headers: v2Headers }),
+      env,
+    );
+    expect(v2AppsRes.status).toBe(200);
+    const v2AppsJson = (await v2AppsRes.json()) as {
+      apps: Array<{ catalogKey: string | null; name: string; color: string; sortOrder: number }>;
+    };
+    expect(v2AppsJson.apps).toHaveLength(6);
+    const keptIelts = v2AppsJson.apps.find((a) => a.catalogKey === 'ieltspathway');
+    expect(keptIelts?.name).toBe('IELTSPathway Tùy chỉnh');
+    expect(keptIelts?.color).toBe('#123456');
+    expect(keptIelts?.sortOrder).toBe(0);
+    const reconciledKv = v2AppsJson.apps.find((a) => a.catalogKey === 'knowledgeverse');
+    expect(reconciledKv?.name).toBe('KnowledgeVerse');
+    expect(reconciledKv?.sortOrder).toBe(5);
+  }, 15_000);
 });

@@ -3,7 +3,7 @@
 ## 1. Bắt đầu với danh sách ứng dụng
 
 1. Mở màn hình **Ứng dụng** trên thanh điều hướng dưới (điện thoại) hoặc thanh bên trái (máy tính).
-2. Nhấn **Gợi ý hệ sinh thái** nếu bạn muốn thêm nhanh các dự án HanPath, LingoWild, SystemLab, Học AI with Tùng và IELTSPathway. Những website chưa có địa chỉ triển khai sẽ hiển thị trạng thái **Chưa cấu hình URL** để bạn cập nhật khi sẵn sàng.
+2. Nhấn **Gợi ý hệ sinh thái** nếu bạn muốn xem trạng thái (**Đã có trong thư viện** / **Chưa thêm**) và thêm nhanh từng dự án HanPath, LingoWild, SystemLab, Học AI with Tùng, IELTSPathway và KnowledgeVerse. Những website chưa có địa chỉ triển khai sẽ hiển thị trạng thái **Chưa cấu hình URL** để bạn cập nhật khi sẵn sàng.
 3. Để thêm website mới, nhấn **Thêm ứng dụng**, dán URL HTTPS rồi nhấn **Lấy thông tin** (hoặc tự điền tên, mô tả, danh mục, thẻ và màu sắc), sau đó nhấn **Lưu ứng dụng**.
 4. Nhấn biểu tượng ghim trên thẻ ứng dụng để đưa website lên đầu màn hình **Hôm nay**.
 
@@ -53,3 +53,10 @@
 4. Chạm trực tiếp vào tiêu đề hoặc nút **Mở** để mở tài liệu chỉ với 1 thao tác; nút **Tải lên Drive** mở thẳng thư mục Google Drive đích để tải tệp mới từ điện thoại hoặc máy tính (không sao chép hay lưu tệp nhị phân trong LifeHub).
 5. Bạn có thể chuyển đổi giữa chế độ **Lưới**, **Danh sách**, **Thu gọn**, nhấn `/` để tìm nhanh, sắp xếp lại thứ tự, đưa tài liệu vào **Thùng rác** hoặc dùng **Xuất JSON** / **Nhập JSON** để chuyển danh mục tài liệu riêng.
 6. Tài liệu có thể gắn trực tiếp vào Công việc, Sự kiện lịch, Nhắc nhở Web Push (nút mở tài liệu ngay trên màn hình nhắc nhở) và Đồng hồ tập trung; khi bấm **+** (hoặc phím `N`), bạn có thể chuyển sang tab **Tài liệu** để lưu liên kết ngay lập tức.
+
+## 9. Tích hợp KnowledgeVerse (Vũ trụ tri thức)
+
+1. KnowledgeVerse (`https://knowledgeverse.hanpath.workers.dev/`) được đồng bộ tự động vào màn hình **Ứng dụng** và **Hôm nay** (kèm 11 lối tắt đến Trang chủ, Khám phá, Lộ trình, Video, Phòng thí nghiệm, Bản đồ tri thức, Dòng thời gian, Bản đồ thế giới, Bài kiểm tra, Thư viện và Cài đặt) mà không ảnh hưởng dữ liệu hay thứ tự tùy chỉnh hiện có.
+2. Trong mục **Lịch > Mẫu mục tiêu**, bạn có thể chọn thêm các mục tiêu khám phá tri thức (ví dụ: đọc 1 bài mới mỗi ngày, xem 1 video giáo dục, dành 10 phút khám phá tri thức), nhấn nút **Mở** trực tiếp trên mục tiêu hoặc ghi nhận thủ công **+1**.
+3. Trong mục **Thống kê > Phiên tập trung**, chọn các mốc 5p, Khám phá 10p, 15p, 25p, 30p, 50p hoặc Tùy chỉnh và gắn ứng dụng KnowledgeVerse để mở nhanh trong lúc tính giờ.
+4. Khi lưu bài học (`/lesson/...`), mô phỏng (`/labs/...`), video (`/videos`) hoặc bản đồ (`/maps?id=...`) vào mục **Tài liệu**, LifeHub tự nhận diện loại tài nguyên, bảo toàn tham số truy vấn/fragment và giữ nguyên tài khoản độc lập giữa LifeHub và KnowledgeVerse.

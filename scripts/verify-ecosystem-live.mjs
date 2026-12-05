@@ -1,4 +1,4 @@
-/* global document, navigator */
+/* global document, fetch, navigator */
 import { chromium } from '@playwright/test';
 
 const TARGETS = [
@@ -38,6 +38,22 @@ const TARGETS = [
     expectSw: false,
   },
   {
+    name: 'KnowledgeVerse',
+    url: 'https://knowledgeverse.hanpath.workers.dev/',
+    deepRoutes: [
+      '/',
+      '/explore',
+      '/videos',
+      '/labs',
+      '/labs/sim-09',
+      '/maps?id=map-17',
+      '/lesson/les-02-01',
+      '/settings',
+    ],
+    checkSelector: 'h1, h2',
+    expectSw: false,
+  },
+  {
     name: 'LifeHub',
     url: 'https://lifehub.hanpath.workers.dev/',
     deepRoutes: ['/', '/login'],
@@ -59,6 +75,13 @@ async function verifyOne(browser, target, routePath, viewport) {
   const consoleErrors = [];
   const badResponses = [];
 
+  const localhostRequests = [];
+  page.on('request', (req) => {
+    const reqUrl = req.url();
+    if (reqUrl.includes('localhost') || reqUrl.includes('127.0.0.1')) {
+      localhostRequests.push(reqUrl);
+    }
+  });
   page.on('pageerror', (e) => pageErrors.push(e.message));
   page.on('console', (msg) => {
     if (msg.type() === 'error') {
@@ -115,12 +138,45 @@ async function verifyOne(browser, target, routePath, viewport) {
     badResponses,
     consoleErrors,
     pageErrors,
+    localhostRequests,
   };
+}
+
+async function verifyKnowledgeVerseEndpoints() {
+  const base = 'https://knowledgeverse.hanpath.workers.dev';
+  const [verRes, healthRes, logoRes, syncRes] = await Promise.all([
+    fetch(`${base}/version.json`, { cache: 'no-store' }),
+    fetch(`${base}/api/v1/health`, { cache: 'no-store' }),
+    fetch(`${base}/icons/logo.svg`, { cache: 'no-store' }),
+    fetch(`${base}/api/v1/sync/items`, { cache: 'no-store' }),
+  ]);
+  const verJson = await verRes.json().catch(() => null);
+  const healthJson = await healthRes.json().catch(() => null);
+  const check = {
+    versionStatus: verRes.status,
+    appVersion: verJson?.appVersion ?? null,
+    healthStatus: healthRes.status,
+    healthOk: Boolean(healthJson?.ok),
+    logoStatus: logoRes.status,
+    syncUnauthStatus: syncRes.status,
+  };
+  if (
+    check.versionStatus !== 200 ||
+    check.healthStatus !== 200 ||
+    !check.healthOk ||
+    check.logoStatus !== 200 ||
+    check.syncUnauthStatus !== 401
+  ) {
+    throw new Error(`KnowledgeVerse endpoint check failed: ${JSON.stringify(check)}`);
+  }
+  return check;
 }
 
 async function main() {
   const browser = await chromium.launch();
   try {
+    const kvEndpointCheck = await verifyKnowledgeVerseEndpoints();
+    console.info('KV_ENDPOINTS:', JSON.stringify(kvEndpointCheck));
     const results = [];
     for (const target of TARGETS) {
       for (const routePath of target.deepRoutes) {
@@ -137,7 +193,8 @@ async function main() {
         r.brokenImagesCount > 0 ||
         r.badResponses.length > 0 ||
         r.consoleErrors.length > 0 ||
-        r.pageErrors.length > 0,
+        r.pageErrors.length > 0 ||
+        r.localhostRequests.length > 0,
     );
     if (failed.length > 0) {
       console.error('FAILED:', JSON.stringify(failed));

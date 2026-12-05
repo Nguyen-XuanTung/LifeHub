@@ -1,5 +1,5 @@
 import { createElement, useState } from 'react';
-import { Globe } from 'lucide-react';
+import { Globe, Orbit } from 'lucide-react';
 import { LUCIDE_ICON_MAP, resolveLucideIcon } from './iconMap';
 
 export type AppIconName = keyof typeof LUCIDE_ICON_MAP;
@@ -48,12 +48,23 @@ export function AppIcon({
           src={iconValue}
           alt=""
           aria-hidden="true"
-          width={size}
-          height={size}
-          className="object-contain"
-          loading="lazy"
+          width={size + 16}
+          height={size + 16}
+          className="h-full w-full object-cover"
           onError={() => setFailedSrc(iconValue)}
         />
+      </span>
+    );
+  }
+
+  if (iconType === 'favicon' && iconValue.toLowerCase().includes('knowledgeverse')) {
+    return (
+      <span
+        className="inline-flex shrink-0 items-center justify-center rounded-xl text-white"
+        style={{ width: size + 16, height: size + 16, backgroundColor: color }}
+        aria-hidden="true"
+      >
+        {createElement(Orbit, { size, strokeWidth: 1.9 })}
       </span>
     );
   }

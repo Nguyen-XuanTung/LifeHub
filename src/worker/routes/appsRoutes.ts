@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { normalizeAppUrl } from '../../shared/domain/starterCatalog';
 import {
   CreateAppSchema,
   ShortcutSchema,
@@ -196,6 +197,25 @@ export async function handleAppsRoutes(
     }
 
     const data = parsed.data;
+    const normalizedCandidateUrl = normalizeAppUrl(data.url);
+    if (normalizedCandidateUrl) {
+      const existingUrlRows = await env.DB.prepare(
+        'SELECT id, url FROM applications WHERE user_id = ? AND url IS NOT NULL',
+      )
+        .bind(auth.userId)
+        .all<{ id: string; url: string | null }>();
+      const duplicate = existingUrlRows.results.find(
+        (r) => normalizeAppUrl(r.url) === normalizedCandidateUrl,
+      );
+      if (duplicate) {
+        return errorResponse(
+          'DUPLICATE_APP_URL',
+          'Ứng dụng với đường dẫn này đã tồn tại trong thư viện.',
+          409,
+        );
+      }
+    }
+
     const nowIso = new Date().toISOString();
     const appId = data.id ?? crypto.randomUUID();
     const maxOrderRow = await env.DB.prepare(
@@ -373,7 +393,31 @@ export async function handleAppsRoutes(
     return jsonResponse({ ok: true, lastOpenedAt: nowIso });
   }
 
-  // Shortcuts CRUD
+  // Shortcuts CRUD & Reorder
+  const shortcutReorderMatch = /^\/api\/apps\/([^/]+)\/shortcuts\/reorder$/.exec(url.pathname);
+  if (shortcutReorderMatch && request.method === 'PUT') {
+    const appId = shortcutReorderMatch[1]!;
+    const app = await env.DB.prepare('SELECT id FROM applications WHERE id = ? AND user_id = ?')
+      .bind(appId, auth.userId)
+      .first<{ id: string }>();
+    if (!app) return errorResponse('NOT_FOUND', 'Không tìm thấy ứng dụng', 404);
+
+    const body = await request.json().catch(() => null);
+    const parsed = z.object({ orderedIds: z.array(z.string().min(1)).max(100) }).safeParse(body);
+    if (!parsed.success) {
+      return errorResponse('VALIDATION_ERROR', 'Danh sách sắp xếp shortcut không hợp lệ', 400);
+    }
+
+    const nowIso = new Date().toISOString();
+    const stmts = parsed.data.orderedIds.map((scId, idx) =>
+      env.DB.prepare(
+        'UPDATE application_shortcuts SET sort_order = ?, updated_at = ? WHERE id = ? AND app_id = ? AND user_id = ?',
+      ).bind(idx, nowIso, scId, appId, auth.userId),
+    );
+    if (stmts.length > 0) await env.DB.batch(stmts);
+    return jsonResponse({ ok: true });
+  }
+
   const shortcutCreateMatch = /^\/api\/apps\/([^/]+)\/shortcuts$/.exec(url.pathname);
   if (shortcutCreateMatch && request.method === 'POST') {
     const appId = shortcutCreateMatch[1]!;

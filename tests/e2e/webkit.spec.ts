@@ -19,6 +19,7 @@ test.describe('LifeHub WebKit iOS Engine Smoke Check', () => {
 
     await page.getByRole('button', { name: /Đăng nhập phiên phát triển/i }).click();
     await expect(page).toHaveURL(/\/$/);
+    await page.waitForLoadState('networkidle');
 
     for (const route of ['/', '/apps', '/documents', '/tasks', '/calendar', '/analytics', '/settings']) {
       await page.goto(route);

@@ -10,12 +10,34 @@ export interface StarterAppTemplate {
   categoryName: string;
   url: string | null;
   repoUrl: string;
+  iconType?: 'lucide' | 'favicon' | 'monogram';
   iconValue: string;
   color: string;
   tags: string[];
   devBranch: string;
   devProvider: string;
   shortcuts: StarterShortcutTemplate[];
+}
+
+export interface StarterGoalTemplate {
+  key: string;
+  appKey: string | null;
+  title: string;
+  description: string;
+  periodType: 'daily' | 'weekly' | 'monthly';
+  targetCount: number;
+  unit: string;
+}
+
+export function normalizeAppUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw.trim());
+    const pathname = parsed.pathname.replace(/\/+$/, '') || '/';
+    return `${parsed.origin.toLowerCase()}${pathname}`;
+  } catch {
+    return null;
+  }
 }
 
 export interface StarterReminderTemplate {
@@ -44,7 +66,7 @@ export interface StarterProjectTemplate {
   color: string;
 }
 
-export const STARTER_CATALOG_VERSION = 2;
+export const STARTER_CATALOG_VERSION = 3;
 
 /**
  * Editable onboarding catalog derived strictly from verified repositories and live URLs.
@@ -141,6 +163,34 @@ export const STARTER_APP_CATALOG: readonly StarterAppTemplate[] = [
       { label: 'Thuật toán', pathOrUrl: '/#/algorithms' },
     ],
   },
+  {
+    key: 'knowledgeverse',
+    name: 'KnowledgeVerse',
+    description:
+      'Khám phá kiến thức khoa học, lịch sử, văn hóa, kinh tế, công nghệ và thế giới qua bài đọc, hình ảnh, video và mô phỏng tương tác.',
+    categoryName: 'Học tập',
+    url: 'https://knowledgeverse.hanpath.workers.dev/',
+    repoUrl: 'https://github.com/Nguyen-XuanTung/KnowledgeVerse',
+    iconType: 'favicon',
+    iconValue: 'https://knowledgeverse.hanpath.workers.dev/icons/logo.svg',
+    color: '#1D4ED8',
+    tags: ['vu-tru-tri-thuc', 'tri-thuc', 'khoa-hoc', 'kham-pha'],
+    devBranch: 'main',
+    devProvider: 'Cloudflare Workers Free + D1 Free',
+    shortcuts: [
+      { label: 'Trang chủ', pathOrUrl: '/' },
+      { label: 'Khám phá tri thức', pathOrUrl: '/explore' },
+      { label: 'Lộ trình khám phá', pathOrUrl: '/paths' },
+      { label: 'Thư viện video', pathOrUrl: '/videos' },
+      { label: 'Phòng thí nghiệm', pathOrUrl: '/labs' },
+      { label: 'Bản đồ tri thức', pathOrUrl: '/graph' },
+      { label: 'Dòng thời gian lịch sử', pathOrUrl: '/timelines' },
+      { label: 'Bản đồ thế giới', pathOrUrl: '/maps' },
+      { label: 'Bài kiểm tra', pathOrUrl: '/review' },
+      { label: 'Thư viện cá nhân', pathOrUrl: '/library' },
+      { label: 'Cài đặt và tài khoản', pathOrUrl: '/settings' },
+    ],
+  },
 ];
 
 export const STARTER_REMINDER_TEMPLATES: readonly StarterReminderTemplate[] = [
@@ -181,6 +231,24 @@ export const STARTER_REMINDER_TEMPLATES: readonly StarterReminderTemplate[] = [
     weekdays: [0, 1, 2, 3, 4, 5, 6],
   },
   {
+    key: 'kv-daily-discovery',
+    appKey: 'knowledgeverse',
+    title: 'Khám phá một kiến thức mới',
+    body: 'Đến giờ khám phá một kiến thức mới trên KnowledgeVerse.',
+    scheduleKind: 'daily',
+    localTime: '08:00',
+    weekdays: [0, 1, 2, 3, 4, 5, 6],
+  },
+  {
+    key: 'kv-world-history',
+    appKey: 'knowledgeverse',
+    title: 'Tìm hiểu lịch sử thế giới 15 phút',
+    body: 'Bạn đã lên lịch tìm hiểu lịch sử thế giới trong 15 phút.',
+    scheduleKind: 'daily',
+    localTime: '20:30',
+    weekdays: [1, 3, 5],
+  },
+  {
     key: 'weekly-review',
     appKey: null,
     title: 'Tổng kết tuần',
@@ -188,6 +256,63 @@ export const STARTER_REMINDER_TEMPLATES: readonly StarterReminderTemplate[] = [
     scheduleKind: 'weekly',
     localTime: '20:00',
     weekdays: [0],
+  },
+];
+
+export const STARTER_GOAL_TEMPLATES: readonly StarterGoalTemplate[] = [
+  {
+    key: 'kv-read-1-article',
+    appKey: 'knowledgeverse',
+    title: 'Đọc một bài mới mỗi ngày',
+    description: 'Mở KnowledgeVerse và đọc trọn vẹn một bài kiến thức mới.',
+    periodType: 'daily',
+    targetCount: 1,
+    unit: 'bài',
+  },
+  {
+    key: 'kv-explore-3-topics',
+    appKey: 'knowledgeverse',
+    title: 'Khám phá ba kiến thức mới mỗi ngày',
+    description: 'Duyệt các chủ đề đa lĩnh vực để mở rộng hiểu biết tổng quan.',
+    periodType: 'daily',
+    targetCount: 3,
+    unit: 'kiến thức',
+  },
+  {
+    key: 'kv-watch-1-video',
+    appKey: 'knowledgeverse',
+    title: 'Xem một video giáo dục',
+    description: 'Chọn một video tuyển chọn trong Thư viện video KnowledgeVerse.',
+    periodType: 'daily',
+    targetCount: 1,
+    unit: 'video',
+  },
+  {
+    key: 'kv-run-1-sim',
+    appKey: 'knowledgeverse',
+    title: 'Thực hiện một mô phỏng khoa học',
+    description: 'Tương tác thực nghiệm trong Phòng thí nghiệm KnowledgeVerse.',
+    periodType: 'weekly',
+    targetCount: 1,
+    unit: 'mô phỏng',
+  },
+  {
+    key: 'kv-10-min-explore',
+    appKey: 'knowledgeverse',
+    title: 'Dành 10 phút khám phá tri thức',
+    description: 'Kết hợp đồng hồ tập trung 10 phút khi đọc bài hoặc xem mô phỏng.',
+    periodType: 'daily',
+    targetCount: 10,
+    unit: 'phút',
+  },
+  {
+    key: 'kv-new-domain-weekly',
+    appKey: 'knowledgeverse',
+    title: 'Khám phá một lĩnh vực mới mỗi tuần',
+    description: 'Tìm hiểu một lĩnh vực khác ngoài chuyên môn hằng ngày.',
+    periodType: 'weekly',
+    targetCount: 1,
+    unit: 'lĩnh vực',
   },
 ];
 

@@ -256,16 +256,28 @@ export const UpdateCalendarEventSchema = z
   })
   .partial();
 
-export const GoalInputSchema = z.object({
-  id: z.string().min(1).max(64).optional(),
+const GoalBaseObject = {
   appId: z.string().max(64).nullable().optional(),
   title: z.string().trim().min(1, 'Tên mục tiêu không được để trống').max(100),
-  description: z.string().trim().max(300).default(''),
-  periodType: z.enum(['daily', 'weekly', 'monthly']).default('daily'),
-  targetCount: z.number().int().min(1).max(100).default(1),
-  unit: z.string().trim().min(1).max(32).default('phiên'),
-  isActive: z.boolean().default(true),
+  description: z.string().trim().max(300),
+  periodType: z.enum(['daily', 'weekly', 'monthly']),
+  targetCount: z.number().int().min(1).max(100),
+  unit: z.string().trim().min(1).max(32),
+  isActive: z.boolean(),
+};
+
+export const GoalInputSchema = z.object({
+  id: z.string().min(1).max(64).optional(),
+  appId: GoalBaseObject.appId,
+  title: GoalBaseObject.title,
+  description: GoalBaseObject.description.default(''),
+  periodType: GoalBaseObject.periodType.default('daily'),
+  targetCount: GoalBaseObject.targetCount.default(1),
+  unit: GoalBaseObject.unit.default('phiên'),
+  isActive: GoalBaseObject.isActive.default(true),
 });
+
+export const UpdateGoalSchema = z.object(GoalBaseObject).partial();
 
 export const SettingsUpdateSchema = z.object({
   theme: z.enum(['light', 'dark', 'system']).optional(),

@@ -3,6 +3,7 @@ import { Calendar, Clock, FileText, Flag, Inbox, Layers, Plus, Repeat, Tag, X } 
 import {
   DOCUMENT_TYPE_META,
   detectDocumentTypeFromUrl,
+  detectKnowledgeVerseResource,
   findDuplicateDocuments,
   suggestDocumentTitleFromUrl,
 } from '@shared/domain/documents';
@@ -72,6 +73,10 @@ export function QuickCaptureDialog() {
     () => (isValidDocumentUrl(docUrl) ? detectDocumentTypeFromUrl(docUrl) : 'link'),
     [docUrl],
   );
+  const detectedKvMeta = useMemo(
+    () => (isValidDocumentUrl(docUrl) ? detectKnowledgeVerseResource(docUrl) : null),
+    [docUrl],
+  );
   const quickDocDuplicates = useMemo(
     () => (isValidDocumentUrl(docUrl) ? findDuplicateDocuments(documents, docUrl) : []),
     [docUrl, documents],
@@ -110,6 +115,13 @@ export function QuickCaptureDialog() {
         url: docUrl.trim(),
         title: docTitle.trim(),
         collectionId: docCollectionId || null,
+        ...(detectedKvMeta
+          ? {
+              iconValue: detectedKvMeta.suggestedIcon,
+              color: detectedKvMeta.suggestedColor,
+            }
+          : {}),
+        tags: detectedKvMeta?.suggestedTags ?? [],
       });
       setDocUrl('');
       setDocTitle('');
@@ -248,7 +260,7 @@ export function QuickCaptureDialog() {
               />
               {isValidDocumentUrl(docUrl) ? (
                 <p className="mt-1 text-xs text-[var(--primary)]">
-                  Loại nhận diện: {DOCUMENT_TYPE_META[detectedDocType].label}
+                  Loại nhận diện: {detectedKvMeta ? detectedKvMeta.resourceLabel : DOCUMENT_TYPE_META[detectedDocType].label}
                 </p>
               ) : null}
               {quickDocDuplicates.length > 0 ? (

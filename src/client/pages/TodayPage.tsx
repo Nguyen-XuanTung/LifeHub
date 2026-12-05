@@ -19,7 +19,7 @@ import { DOCUMENT_TYPE_META } from '@shared/domain/documents';
 import { isTaskOverdue } from '@shared/domain/analytics';
 import { formatCivilDate, getLocalParts } from '@shared/domain/recurrence';
 import type { Application, Reminder } from '@shared/domain/types';
-import { isValidSafeWebUrl } from '@shared/domain/validation';
+import { isValidSafeWebUrl, resolveShortcutTargetUrl } from '@shared/domain/validation';
 import { AppIcon, GlyphIcon } from '../components/AppIcon';
 import { ShortcutPickerDialog, launchAppUrl } from '../components/AppLauncherModal';
 import { ModalDialog } from '../components/ModalDialog';
@@ -539,7 +539,16 @@ export function TodayPage() {
                 {dueOrUpcomingReminders.map((rem) => {
                   const linkedApp = rem.appId ? apps.find((a) => a.id === rem.appId) : null;
                   const linkedDoc = rem.documentId ? (activeDocMap.get(rem.documentId) ?? null) : null;
-                  const canOpen = Boolean(linkedApp?.url && isValidSafeWebUrl(linkedApp.url, true));
+                  const matchedShortcut =
+                    rem.shortcutId && linkedApp?.shortcuts
+                      ? (linkedApp.shortcuts.find((s) => s.id === rem.shortcutId) ?? undefined)
+                      : undefined;
+                  const canOpen = Boolean(
+                    linkedApp?.url &&
+                      (matchedShortcut
+                        ? resolveShortcutTargetUrl(linkedApp.url, matchedShortcut.pathOrUrl)
+                        : isValidSafeWebUrl(linkedApp.url, true)),
+                  );
                   return (
                     <li key={rem.id} className="py-3 first:pt-0 last:pb-0">
                       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
@@ -572,10 +581,12 @@ export function TodayPage() {
                             <button
                               type="button"
                               className="lh-btn-secondary min-h-[38px] px-2.5 text-xs"
-                              onClick={() => launchAppUrl(linkedApp, undefined, () => void refreshAll())}
+                              onClick={() =>
+                                launchAppUrl(linkedApp, matchedShortcut, () => void refreshAll())
+                              }
                             >
                               <ExternalLink size={13} aria-hidden="true" />
-                              <span>Mở</span>
+                              <span>{matchedShortcut ? matchedShortcut.label : 'Mở'}</span>
                             </button>
                           ) : null}
                           <button
@@ -638,14 +649,28 @@ export function TodayPage() {
                   {activeGoals.map((g) => {
                     const count = g.currentPeriodCount ?? 0;
                     const pct = Math.min(100, Math.round((count / g.targetCount) * 100));
+                    const goalApp = g.appId ? apps.find((a) => a.id === g.appId && !a.isArchived) : null;
+                    const goalAppReady = Boolean(goalApp?.url && isValidSafeWebUrl(goalApp.url, true));
                     return (
                       <li key={g.id} className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2 text-sm">
                           <span className="truncate font-medium">{g.title}</span>
-                          <div className="flex items-center gap-2">
+                          <div className="flex shrink-0 items-center gap-1.5">
                             <span className="tabular-nums text-xs text-[var(--muted)]">
                               {count}/{g.targetCount} {g.unit}
                             </span>
+                            {goalApp && goalAppReady ? (
+                              <button
+                                type="button"
+                                onClick={() => launchAppUrl(goalApp, undefined, () => void refreshAll())}
+                                aria-label={`Mở ${goalApp.name}`}
+                                title={`Mở ${goalApp.name}`}
+                                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--primary)] hover:text-[var(--primary)]"
+                              >
+                                <ExternalLink size={12} aria-hidden="true" />
+                                <span>Mở</span>
+                              </button>
+                            ) : null}
                             <button
                               type="button"
                               disabled={busyId === g.id}

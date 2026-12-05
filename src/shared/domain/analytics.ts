@@ -2,6 +2,7 @@ import type {
   ActivityEvent,
   Application,
   Area,
+  DocumentItem,
   FocusSession,
   Goal,
   Project,
@@ -14,7 +15,11 @@ export interface AppUsageStat {
   appName: string;
   color: string;
   launches: number;
+  focusSessionsCount: number;
   focusMinutes: number;
+  tasksDoneCount: number;
+  goalCheckinsCount: number;
+  savedDocumentsCount: number;
   externalMinutes: number;
   lastOpenedAt: string | null;
 }
@@ -97,6 +102,7 @@ export function computeAnalyticsSummary(params: {
   tasks?: Task[];
   projects?: Project[];
   areas?: Area[];
+  documents?: DocumentItem[];
   timezone: string;
   nowUtcMs: number;
 }): AnalyticsSummary {
@@ -109,11 +115,24 @@ export function computeAnalyticsSummary(params: {
     tasks = [],
     projects = [],
     areas = [],
+    documents = [],
     timezone,
     nowUtcMs,
   } = params;
 
   const appMap = new Map<string, Application>(apps.map((a) => [a.id, a]));
+  const appOriginMap = new Map<string, string>();
+  for (const app of apps) {
+    if (!app.url) continue;
+    try {
+      const origin = new URL(app.url).origin.toLowerCase();
+      if (!appOriginMap.has(origin)) {
+        appOriginMap.set(origin, app.id);
+      }
+    } catch {
+      // Ignore malformed URLs
+    }
+  }
   const statsByApp = new Map<string, AppUsageStat>();
   const dayBuckets = new Map<string, { count: number; focusSeconds: number }>();
   const activeDays = new Set<string>();
@@ -128,7 +147,11 @@ export function computeAnalyticsSummary(params: {
         appName: app.name,
         color: app.color,
         launches: 0,
+        focusSessionsCount: 0,
         focusMinutes: 0,
+        tasksDoneCount: 0,
+        goalCheckinsCount: 0,
+        savedDocumentsCount: 0,
         externalMinutes: 0,
         lastOpenedAt: app.lastOpenedAt,
       };
@@ -155,6 +178,11 @@ export function computeAnalyticsSummary(params: {
       }
     } else if (ev.sourceType === 'self_reported') {
       selfReportedMinutesTotal += Math.round(ev.durationSeconds / 60);
+    } else if (ev.sourceType === 'goal_checkin') {
+      if (ev.appId) {
+        const st = ensureAppStat(ev.appId);
+        if (st) st.goalCheckinsCount += 1;
+      }
     } else if (ev.sourceType === 'external_integration') {
       const mins = Math.round(ev.durationSeconds / 60);
       externalVerifiedMinutesTotal += mins;
@@ -181,7 +209,10 @@ export function computeAnalyticsSummary(params: {
 
       if (fs.appId) {
         const st = ensureAppStat(fs.appId);
-        if (st) st.focusMinutes += Math.round(fs.actualSeconds / 60);
+        if (st) {
+          st.focusSessionsCount += 1;
+          st.focusMinutes += Math.round(fs.actualSeconds / 60);
+        }
       }
     }
   }
@@ -203,6 +234,10 @@ export function computeAnalyticsSummary(params: {
     const overdue = isTaskOverdue(t, todayLocalDate, nowUtcMs);
     if (isDone) {
       tasksCompletedCount += 1;
+      if (t.appId) {
+        const st = ensureAppStat(t.appId);
+        if (st) st.tasksDoneCount += 1;
+      }
       if (t.completedAt) {
         const ck = toLocalDateKey(t.completedAt, timezone);
         activeDays.add(ck);
@@ -319,8 +354,27 @@ export function computeAnalyticsSummary(params: {
     });
   }
 
+  for (const doc of documents) {
+    if (doc.deletedAt || doc.isArchived) continue;
+    try {
+      const matchedAppId = appOriginMap.get(new URL(doc.url).origin.toLowerCase());
+      if (matchedAppId) {
+        const st = ensureAppStat(matchedAppId);
+        if (st) st.savedDocumentsCount += 1;
+      }
+    } catch {
+      // Ignore invalid URL
+    }
+  }
+
   const topApps = Array.from(statsByApp.values()).sort(
-    (a, b) => b.launches + b.focusMinutes - (a.launches + a.focusMinutes),
+    (a, b) =>
+      b.launches +
+      b.focusMinutes +
+      b.tasksDoneCount +
+      b.goalCheckinsCount +
+      b.savedDocumentsCount -
+      (a.launches + a.focusMinutes + a.tasksDoneCount + a.goalCheckinsCount + a.savedDocumentsCount),
   );
 
   return {

@@ -1,33 +1,38 @@
 import { useEffect, useState } from 'react';
-import { Check, Pause, Play, RotateCcw, Timer } from 'lucide-react';
+import { Check, ExternalLink, Pause, Play, RotateCcw, Target, Timer } from 'lucide-react';
 import {
   computeFocusRemainingSeconds,
   formatDurationClock,
 } from '@shared/domain/focus';
 import type { Application, FocusSession } from '@shared/domain/types';
+import { isValidSafeWebUrl } from '@shared/domain/validation';
 import { apiFetch } from '../lib/apiClient';
 import { useAppState } from '../context/AppStateContext';
+import { launchAppUrl } from './AppLauncherModal';
 
 const PRESETS: Array<{
+  key: string;
   mode: FocusSession['mode'];
   label: string;
   minutes: number;
 }> = [
-  { mode: 'pomodoro', label: 'Pomodoro 25p', minutes: 25 },
-  { mode: 'deep_work', label: 'Tập trung sâu 50p', minutes: 50 },
-  { mode: 'short_break', label: 'Nghỉ ngắn 5p', minutes: 5 },
-  { mode: 'long_break', label: 'Nghỉ dài 15p', minutes: 15 },
+  { key: 'short_5', mode: 'short_break', label: '5p', minutes: 5 },
+  { key: 'custom_10', mode: 'custom', label: 'Khám phá 10p', minutes: 10 },
+  { key: 'long_15', mode: 'long_break', label: '15p', minutes: 15 },
+  { key: 'pomodoro_25', mode: 'pomodoro', label: 'Pomodoro 25p', minutes: 25 },
+  { key: 'custom_30', mode: 'custom', label: '30p', minutes: 30 },
+  { key: 'deep_50', mode: 'deep_work', label: 'Tập trung sâu 50p', minutes: 50 },
 ];
 
 export function FocusTimerCard({ apps }: { apps: Application[] }) {
-  const { focusSessions, tasks, documents, documentCollections, refreshAll, openDocument } =
+  const { focusSessions, tasks, goals, documents, documentCollections, refreshAll, openDocument } =
     useAppState();
   const activeSession = focusSessions.find(
     (s) => s.status === 'running' || s.status === 'paused',
   ) ?? null;
 
-  const [selectedMode, setSelectedMode] = useState<FocusSession['mode']>('pomodoro');
-  const [customMinutes, setCustomMinutes] = useState(30);
+  const [selectedPresetKey, setSelectedPresetKey] = useState<string>('pomodoro_25');
+  const [customMinutes, setCustomMinutes] = useState(20);
   const [selectedAppId, setSelectedAppId] = useState<string>('');
   const [selectedTaskId, setSelectedTaskId] = useState<string>('');
   const [selectedDocumentId, setSelectedDocumentId] = useState<string>('');
@@ -36,6 +41,7 @@ export function FocusTimerCard({ apps }: { apps: Application[] }) {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [completedAppIdPrompt, setCompletedAppIdPrompt] = useState<string | null>(null);
 
   useEffect(() => {
     if (!activeSession || activeSession.status !== 'running') return;
@@ -43,10 +49,11 @@ export function FocusTimerCard({ apps }: { apps: Application[] }) {
     return () => window.clearInterval(id);
   }, [activeSession]);
 
-  const plannedMinutes =
-    selectedMode === 'custom'
-      ? Math.min(240, Math.max(1, customMinutes))
-      : (PRESETS.find((p) => p.mode === selectedMode)?.minutes ?? 25);
+  const activePreset = PRESETS.find((p) => p.key === selectedPresetKey) ?? null;
+  const selectedMode: FocusSession['mode'] = activePreset ? activePreset.mode : 'custom';
+  const plannedMinutes = activePreset
+    ? activePreset.minutes
+    : Math.min(240, Math.max(1, customMinutes));
 
   const remainingSeconds = activeSession
     ? computeFocusRemainingSeconds(activeSession, nowMs)
@@ -55,6 +62,7 @@ export function FocusTimerCard({ apps }: { apps: Application[] }) {
   async function handleStart() {
     setBusy(true);
     setFeedback(null);
+    setCompletedAppIdPrompt(null);
     try {
       await apiFetch('/api/focus/sessions', {
         method: 'POST',
@@ -102,6 +110,7 @@ export function FocusTimerCard({ apps }: { apps: Application[] }) {
 
   async function handleAction(action: 'pause' | 'resume' | 'complete' | 'cancel') {
     if (!activeSession) return;
+    const finishedAppId = activeSession.appId;
     setBusy(true);
     setFeedback(null);
     try {
@@ -112,7 +121,12 @@ export function FocusTimerCard({ apps }: { apps: Application[] }) {
       setNowMs(Date.now());
       await refreshAll();
       if (action === 'complete') {
-        setFeedback('Đã lưu phiên tập trung.');
+        setFeedback(
+          'Đã lưu phiên tập trung trên LifeHub (đo thời lượng bộ đếm, tách biệt với tiến độ đọc trong ứng dụng ngoài).',
+        );
+        if (finishedAppId) {
+          setCompletedAppIdPrompt(finishedAppId);
+        }
       }
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : 'Không thể cập nhật phiên tập trung');
@@ -120,6 +134,25 @@ export function FocusTimerCard({ apps }: { apps: Application[] }) {
       setBusy(false);
     }
   }
+
+  async function handleQuickGoalCheckin(goalId: string) {
+    setBusy(true);
+    try {
+      await apiFetch(`/api/goals/${encodeURIComponent(goalId)}/checkin`, {
+        method: 'POST',
+        json: { countDelta: 1 },
+      });
+      setCompletedAppIdPrompt(null);
+      setFeedback('Đã cộng +1 vào mục tiêu đã chọn.');
+      await refreshAll();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const promptGoals = completedAppIdPrompt
+    ? goals.filter((g) => g.isActive && g.appId === completedAppIdPrompt)
+    : [];
 
   const linkedApp = activeSession?.appId
     ? apps.find((a) => a.id === activeSession.appId)
@@ -158,8 +191,20 @@ export function FocusTimerCard({ apps }: { apps: Application[] }) {
           {linkedApp || linkedDoc || linkedCol ? (
             <div className="mt-1 space-y-1 text-xs text-[var(--muted)]">
               {linkedApp ? (
-                <p>
-                  Gắn với ứng dụng: <span className="font-medium text-[var(--text)]">{linkedApp.name}</span>
+                <p className="flex flex-wrap items-center gap-2">
+                  <span>
+                    Gắn với ứng dụng: <span className="font-medium text-[var(--text)]">{linkedApp.name}</span>
+                  </span>
+                  {linkedApp.url && isValidSafeWebUrl(linkedApp.url, true) ? (
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1 font-semibold text-[var(--primary)] underline"
+                      onClick={() => launchAppUrl(linkedApp, undefined, () => void refreshAll())}
+                    >
+                      <span>Mở {linkedApp.name}</span>
+                      <ExternalLink size={12} aria-hidden="true" />
+                    </button>
+                  ) : null}
                 </p>
               ) : null}
               {linkedDoc ? (
@@ -249,11 +294,11 @@ export function FocusTimerCard({ apps }: { apps: Application[] }) {
           <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Chế độ tập trung">
             {PRESETS.map((p) => (
               <button
-                key={p.mode}
+                key={p.key}
                 type="button"
-                onClick={() => setSelectedMode(p.mode)}
+                onClick={() => setSelectedPresetKey(p.key)}
                 className={`min-h-[38px] rounded-lg border px-3 text-xs font-medium transition-colors ${
-                  selectedMode === p.mode
+                  selectedPresetKey === p.key
                     ? 'border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary)]'
                     : 'border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-secondary)]'
                 }`}
@@ -263,9 +308,9 @@ export function FocusTimerCard({ apps }: { apps: Application[] }) {
             ))}
             <button
               type="button"
-              onClick={() => setSelectedMode('custom')}
+              onClick={() => setSelectedPresetKey('custom_manual')}
               className={`min-h-[38px] rounded-lg border px-3 text-xs font-medium transition-colors ${
-                selectedMode === 'custom'
+                selectedPresetKey === 'custom_manual'
                   ? 'border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary)]'
                   : 'border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-secondary)]'
               }`}
@@ -275,7 +320,7 @@ export function FocusTimerCard({ apps }: { apps: Application[] }) {
           </div>
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {selectedMode === 'custom' ? (
+            {selectedPresetKey === 'custom_manual' ? (
               <label className="block text-xs text-[var(--muted)]">
                 Số phút
                 <input
@@ -380,6 +425,35 @@ export function FocusTimerCard({ apps }: { apps: Application[] }) {
         <p className="mt-3 text-xs font-medium text-[var(--primary)]" role="status">
           {feedback}
         </p>
+      ) : null}
+
+      {promptGoals.length > 0 ? (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-3 text-xs">
+          <div className="flex items-center gap-2 font-medium text-[var(--text-secondary)]">
+            <Target size={15} className="text-[var(--primary)]" aria-hidden="true" />
+            <span>Ghi nhận thủ công cho mục tiêu liên quan?</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {promptGoals.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                disabled={busy}
+                className="lh-btn-secondary min-h-[34px] px-2.5 text-xs"
+                onClick={() => void handleQuickGoalCheckin(g.id)}
+              >
+                +1 {g.title}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="text-xs text-[var(--muted)] underline"
+              onClick={() => setCompletedAppIdPrompt(null)}
+            >
+              Để sau
+            </button>
+          </div>
+        </div>
       ) : null}
     </section>
   );

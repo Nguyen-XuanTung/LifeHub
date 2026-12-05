@@ -19,7 +19,10 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { STARTER_APP_CATALOG } from '@shared/domain/starterCatalog';
+import {
+  STARTER_APP_CATALOG,
+  normalizeAppUrl,
+} from '@shared/domain/starterCatalog';
 import type { Application, ApplicationShortcut } from '@shared/domain/types';
 import { isValidSafeWebUrl } from '@shared/domain/validation';
 import { AVAILABLE_ICON_NAMES, AppIcon } from '../components/AppIcon';
@@ -39,6 +42,7 @@ interface AppFormState {
   categoryId: string;
   tagsText: string;
   color: string;
+  iconType: Application['iconType'];
   iconValue: string;
   isPinned: boolean;
   isFavorite: boolean;
@@ -55,6 +59,7 @@ const EMPTY_APP_FORM: AppFormState = {
   categoryId: '',
   tagsText: '',
   color: '#315C49',
+  iconType: 'lucide',
   iconValue: 'Globe',
   isPinned: false,
   isFavorite: false,
@@ -80,11 +85,15 @@ export function AppsPage() {
   const [shortcutModalAppId, setShortcutModalAppId] = useState<string | null>(null);
   const [newShortcutLabel, setNewShortcutLabel] = useState('');
   const [newShortcutPath, setNewShortcutPath] = useState('');
+  const [editingShortcutId, setEditingShortcutId] = useState<string | null>(null);
+  const [editShortcutLabel, setEditShortcutLabel] = useState('');
+  const [editShortcutPath, setEditShortcutPath] = useState('');
 
   const [starterOpen, setStarterOpen] = useState(false);
-  const [selectedStarterKeys, setSelectedStarterKeys] = useState<string[]>(
+  const [selectedStarterKeys, setSelectedStarterKeys] = useState<string[]>(() =>
     STARTER_APP_CATALOG.map((s) => s.key),
   );
+  const [importingStarterKey, setImportingStarterKey] = useState<string | null>(null);
   const [draggedAppId, setDraggedAppId] = useState<string | null>(null);
   const [dragOverAppId, setDragOverAppId] = useState<string | null>(null);
 
@@ -92,6 +101,41 @@ export function AppsPage() {
     () => apps.find((a) => a.id === shortcutModalAppId) ?? null,
     [apps, shortcutModalAppId],
   );
+
+  const installedStarterKeys = useMemo(() => {
+    const installed = new Set<string>();
+    for (const tpl of STARTER_APP_CATALOG) {
+      const tplUrl = normalizeAppUrl(tpl.url);
+      const found = apps.some((a) => {
+        if (a.catalogKey && a.catalogKey === tpl.key) return true;
+        if (a.repoUrl && a.repoUrl.toLowerCase() === tpl.repoUrl.toLowerCase()) return true;
+        if (tplUrl && normalizeAppUrl(a.url) === tplUrl) return true;
+        return false;
+      });
+      if (found) installed.add(tpl.key);
+    }
+    return installed;
+  }, [apps]);
+
+  const missingStarterCount = STARTER_APP_CATALOG.length - installedStarterKeys.size;
+
+  const duplicateAppMatch = useMemo(() => {
+    const candidate = normalizeAppUrl(form.url);
+    if (!candidate) return null;
+    return apps.find((a) => a.id !== form.id && normalizeAppUrl(a.url) === candidate) ?? null;
+  }, [apps, form.id, form.url]);
+
+  const matchedStarterFaviconTemplate = useMemo(() => {
+    const candidateUrl = normalizeAppUrl(form.url);
+    return (
+      STARTER_APP_CATALOG.find(
+        (tpl) =>
+          tpl.iconType === 'favicon' &&
+          ((candidateUrl && normalizeAppUrl(tpl.url) === candidateUrl) ||
+            (form.repoUrl && tpl.repoUrl.toLowerCase() === form.repoUrl.trim().toLowerCase())),
+      ) ?? null
+    );
+  }, [form.repoUrl, form.url]);
 
   const filteredApps = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -124,6 +168,7 @@ export function AppsPage() {
       categoryId: app.categoryId ?? '',
       tagsText: app.tags.join(', '),
       color: app.color,
+      iconType: app.iconType,
       iconValue: app.iconValue,
       isPinned: app.isPinned,
       isFavorite: app.isFavorite,
@@ -178,7 +223,7 @@ export function AppsPage() {
         .map((t) => t.trim())
         .filter(Boolean),
       color: form.color,
-      iconType: 'lucide' as const,
+      iconType: form.iconType,
       iconValue: form.iconValue,
       isPinned: form.isPinned,
       isFavorite: form.isFavorite,
@@ -288,13 +333,65 @@ export function AppsPage() {
 
   async function handleDeleteShortcut(sc: ApplicationShortcut) {
     await apiFetch(`/api/shortcuts/${encodeURIComponent(sc.id)}`, { method: 'DELETE' });
+    if (editingShortcutId === sc.id) setEditingShortcutId(null);
     await refreshAll();
+  }
+
+  async function handleSaveShortcutEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingShortcutId || !editShortcutLabel.trim() || !editShortcutPath.trim()) return;
+    await apiFetch(`/api/shortcuts/${encodeURIComponent(editingShortcutId)}`, {
+      method: 'PATCH',
+      json: { label: editShortcutLabel.trim(), pathOrUrl: editShortcutPath.trim() },
+    });
+    setEditingShortcutId(null);
+    await refreshAll();
+  }
+
+  async function handleMoveShortcutOrder(index: number, delta: -1 | 1) {
+    if (!shortcutModalApp) return;
+    const list = shortcutModalApp.shortcuts ?? [];
+    const targetIdx = index + delta;
+    if (targetIdx < 0 || targetIdx >= list.length) return;
+    const reordered = [...list];
+    const [moved] = reordered.splice(index, 1);
+    if (!moved) return;
+    reordered.splice(targetIdx, 0, moved);
+    await apiFetch(`/api/apps/${encodeURIComponent(shortcutModalApp.id)}/shortcuts/reorder`, {
+      method: 'PUT',
+      json: { orderedIds: reordered.map((sc) => sc.id) },
+    });
+    await refreshAll();
+  }
+
+  function openStarterCatalogModal() {
+    const missingKeys = STARTER_APP_CATALOG.filter((tpl) => !installedStarterKeys.has(tpl.key)).map(
+      (tpl) => tpl.key,
+    );
+    setSelectedStarterKeys(
+      missingKeys.length > 0 ? missingKeys : STARTER_APP_CATALOG.map((tpl) => tpl.key),
+    );
+    setStarterOpen(true);
+  }
+
+  async function handleImportSingleStarter(key: string) {
+    setImportingStarterKey(key);
+    try {
+      await apiFetch('/api/apps/import-starter', {
+        method: 'POST',
+        json: { keys: [key], restoreDismissed: true },
+      });
+      setSelectedStarterKeys((prev) => prev.filter((k) => k !== key));
+      await refreshAll();
+    } finally {
+      setImportingStarterKey(null);
+    }
   }
 
   async function handleImportStarter() {
     await apiFetch('/api/apps/import-starter', {
       method: 'POST',
-      json: { keys: selectedStarterKeys },
+      json: { keys: selectedStarterKeys, restoreDismissed: true },
     });
     setStarterOpen(false);
     await refreshAll();
@@ -353,10 +450,12 @@ export function AppsPage() {
           <button
             type="button"
             className="lh-btn-secondary"
-            onClick={() => setStarterOpen(true)}
+            onClick={openStarterCatalogModal}
           >
             <Sparkles size={16} aria-hidden="true" />
-            <span>Gợi ý hệ sinh thái</span>
+            <span>
+              Gợi ý hệ sinh thái{missingStarterCount > 0 ? ` (${missingStarterCount} mới)` : ''}
+            </span>
           </button>
           <button type="button" className="lh-btn-primary" onClick={openCreateModal}>
             <Plus size={16} aria-hidden="true" />
@@ -456,7 +555,7 @@ export function AppsPage() {
             Thêm một website mới bằng URL hoặc nhập bộ gợi ý các dự án của bạn.
           </p>
           <div className="mt-4 flex justify-center gap-2">
-            <button type="button" className="lh-btn-secondary" onClick={() => setStarterOpen(true)}>
+            <button type="button" className="lh-btn-secondary" onClick={openStarterCatalogModal}>
               Nhập gợi ý hệ sinh thái
             </button>
             <button type="button" className="lh-btn-primary" onClick={openCreateModal}>
@@ -734,6 +833,11 @@ export function AppsPage() {
                 {fetchingMeta ? 'Đang lấy...' : 'Lấy thông tin'}
               </button>
             </div>
+            {duplicateAppMatch ? (
+              <p className="mt-1.5 rounded-lg border border-[var(--warning)] bg-[var(--warning-soft)] px-2.5 py-1.5 text-xs text-[var(--warning)]" role="status">
+                Đường dẫn này trùng với ứng dụng đã có: {duplicateAppMatch.name}. Hãy chỉnh sửa bản hiện có thay vì tạo trùng.
+              </p>
+            ) : null}
           </div>
 
           <label className="block text-xs font-medium text-[var(--text-secondary)]">
@@ -787,14 +891,37 @@ export function AppsPage() {
             </label>
           </div>
 
-          <IconColorPicker
-            idPrefix="app-form"
-            iconValue={form.iconValue}
-            color={form.color}
-            previewLabel={form.name || 'Biểu tượng ứng dụng'}
-            onChangeIcon={(nextIcon) => setForm((p) => ({ ...p, iconValue: nextIcon }))}
-            onChangeColor={(nextColor) => setForm((p) => ({ ...p, color: nextColor }))}
-          />
+          <div className="space-y-2">
+            {matchedStarterFaviconTemplate && form.iconType !== 'favicon' ? (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-xs">
+                <span>Đang dùng biểu tượng tùy chỉnh thay cho logo gốc của {matchedStarterFaviconTemplate.name}.</span>
+                <button
+                  type="button"
+                  className="shrink-0 font-semibold text-[var(--primary)] underline"
+                  onClick={() =>
+                    setForm((p) => ({
+                      ...p,
+                      iconType: 'favicon',
+                      iconValue: matchedStarterFaviconTemplate.iconValue,
+                      color: matchedStarterFaviconTemplate.color,
+                    }))
+                  }
+                >
+                  Khôi phục logo gốc
+                </button>
+              </div>
+            ) : null}
+            <IconColorPicker
+              idPrefix="app-form"
+              iconValue={form.iconValue}
+              color={form.color}
+              previewLabel={form.name || 'Biểu tượng ứng dụng'}
+              onChangeIcon={(nextIcon) =>
+                setForm((p) => ({ ...p, iconType: 'lucide', iconValue: nextIcon }))
+              }
+              onChangeColor={(nextColor) => setForm((p) => ({ ...p, color: nextColor }))}
+            />
+          </div>
           <span className="hidden" aria-hidden="true">{AVAILABLE_ICON_NAMES.length}</span>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -860,7 +987,7 @@ export function AppsPage() {
             <button type="button" className="lh-btn-secondary" onClick={() => setFormOpen(false)}>
               Hủy
             </button>
-            <button type="submit" className="lh-btn-primary" disabled={saving}>
+            <button type="submit" className="lh-btn-primary" disabled={saving || Boolean(duplicateAppMatch)}>
               {saving ? 'Đang lưu...' : 'Lưu ứng dụng'}
             </button>
           </div>
@@ -870,9 +997,14 @@ export function AppsPage() {
       {/* Shortcut Manager Modal */}
       <ModalDialog
         open={Boolean(shortcutModalApp)}
-        onOpenChange={(o) => !o && setShortcutModalAppId(null)}
+        onOpenChange={(o) => {
+          if (!o) {
+            setShortcutModalAppId(null);
+            setEditingShortcutId(null);
+          }
+        }}
         title={`Lối tắt: ${shortcutModalApp?.name ?? ''}`}
-        description="Thêm đường dẫn con (ví dụ /reading) hoặc URL trực tiếp để mở nhanh bài học."
+        description="Thêm, sửa, sắp xếp thứ tự hoặc xóa đường dẫn con và URL truy cập nhanh."
       >
         {shortcutModalApp ? (
           <div className="space-y-4">
@@ -880,22 +1012,91 @@ export function AppsPage() {
               <p className="text-sm text-[var(--muted)]">Chưa có shortcut nào.</p>
             ) : (
               <ul className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)]">
-                {(shortcutModalApp.shortcuts ?? []).map((sc) => (
-                  <li key={sc.id} className="flex items-center justify-between gap-2 px-3 py-2.5 text-sm">
-                    <div className="min-w-0">
-                      <div className="font-medium">{sc.label}</div>
-                      <div className="truncate text-xs text-[var(--muted)]">{sc.pathOrUrl}</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteShortcut(sc)}
-                      aria-label={`Xóa shortcut ${sc.label}`}
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--danger)] hover:bg-[var(--danger-soft)]"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </li>
-                ))}
+                {(shortcutModalApp.shortcuts ?? []).map((sc, scIdx, arr) =>
+                  editingShortcutId === sc.id ? (
+                    <li key={sc.id} className="p-3">
+                      <form onSubmit={(e) => void handleSaveShortcutEdit(e)} className="space-y-2">
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          <input
+                            type="text"
+                            required
+                            value={editShortcutLabel}
+                            onChange={(e) => setEditShortcutLabel(e.target.value)}
+                            aria-label="Tên lối tắt đang sửa"
+                            className="lh-input min-h-[38px] text-xs"
+                          />
+                          <input
+                            type="text"
+                            required
+                            value={editShortcutPath}
+                            onChange={(e) => setEditShortcutPath(e.target.value)}
+                            aria-label="Đường dẫn lối tắt đang sửa"
+                            className="lh-input min-h-[38px] text-xs"
+                          />
+                        </div>
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            className="lh-btn-secondary min-h-[34px] px-3 text-xs"
+                            onClick={() => setEditingShortcutId(null)}
+                          >
+                            Hủy
+                          </button>
+                          <button type="submit" className="lh-btn-primary min-h-[34px] px-3 text-xs">
+                            Lưu lối tắt
+                          </button>
+                        </div>
+                      </form>
+                    </li>
+                  ) : (
+                    <li key={sc.id} className="flex items-center justify-between gap-2 px-3 py-2.5 text-sm">
+                      <div className="min-w-0 flex-1">
+                        <div className="font-medium">{sc.label}</div>
+                        <div className="truncate text-xs text-[var(--muted)]">{sc.pathOrUrl}</div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <button
+                          type="button"
+                          disabled={scIdx === 0}
+                          onClick={() => void handleMoveShortcutOrder(scIdx, -1)}
+                          aria-label={`Đưa lối tắt ${sc.label} lên`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface-subtle)] disabled:opacity-35"
+                        >
+                          <ArrowUp size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={scIdx === arr.length - 1}
+                          onClick={() => void handleMoveShortcutOrder(scIdx, 1)}
+                          aria-label={`Đưa lối tắt ${sc.label} xuống`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface-subtle)] disabled:opacity-35"
+                        >
+                          <ArrowDown size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingShortcutId(sc.id);
+                            setEditShortcutLabel(sc.label);
+                            setEditShortcutPath(sc.pathOrUrl);
+                          }}
+                          aria-label={`Sửa shortcut ${sc.label}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface-subtle)]"
+                        >
+                          <Pencil size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteShortcut(sc)}
+                          aria-label={`Xóa shortcut ${sc.label}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--danger)] hover:bg-[var(--danger-soft)]"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </li>
+                  ),
+                )}
               </ul>
             )}
 
@@ -930,35 +1131,64 @@ export function AppsPage() {
       <ModalDialog
         open={starterOpen}
         onOpenChange={setStarterOpen}
-        title="Nhập gợi ý hệ sinh thái ban đầu"
-        description="Chọn các dự án để thêm vào thư viện. Các URL chưa xác định triển khai sẽ để trống để bạn nhập sau."
+        title="Danh mục ứng dụng hệ sinh thái"
+        description="Thêm các ứng dụng chưa có trong tài khoản của bạn mà không tạo trùng hay ghi đè tùy chỉnh đã lưu."
       >
         <div className="space-y-3">
           {STARTER_APP_CATALOG.map((item) => {
+            const alreadyInstalled = installedStarterKeys.has(item.key);
             const checked = selectedStarterKeys.includes(item.key);
             return (
-              <label
+              <div
                 key={item.key}
-                className="flex cursor-pointer items-start gap-3 rounded-xl border border-[var(--border)] p-3"
+                className="flex items-start gap-3 rounded-xl border border-[var(--border)] p-3"
               >
                 <input
                   type="checkbox"
                   checked={checked}
+                  aria-label={`Chọn ${item.name}`}
                   onChange={(e) => {
                     setSelectedStarterKeys((prev) =>
                       e.target.checked ? [...prev, item.key] : prev.filter((k) => k !== item.key),
                     );
                   }}
-                  className="mt-1 h-4 w-4 accent-[var(--primary)]"
+                  className="mt-1 h-4 w-4 shrink-0 accent-[var(--primary)]"
+                />
+                <AppIcon
+                  iconType={item.iconType ?? 'lucide'}
+                  iconValue={item.iconValue}
+                  color={item.color}
+                  size={18}
                 />
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold">{item.name}</div>
-                  <p className="text-xs text-[var(--muted)]">{item.description}</p>
-                  <p className="mt-1 text-xs text-[var(--primary)]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold">{item.name}</span>
+                    <span
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                        alreadyInstalled
+                          ? 'bg-[var(--primary-soft)] text-[var(--primary)]'
+                          : 'bg-[var(--warning-soft)] text-[var(--warning)]'
+                      }`}
+                    >
+                      {alreadyInstalled ? 'Đã có trong thư viện' : 'Chưa thêm'}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-[var(--muted)]">{item.description}</p>
+                  <p className="mt-1 truncate text-xs text-[var(--primary)]">
                     {item.url ? item.url : 'Chưa cấu hình URL production'}
                   </p>
                 </div>
-              </label>
+                {!alreadyInstalled ? (
+                  <button
+                    type="button"
+                    className="lh-btn-secondary min-h-[36px] shrink-0 px-3 text-xs"
+                    disabled={importingStarterKey === item.key}
+                    onClick={() => void handleImportSingleStarter(item.key)}
+                  >
+                    {importingStarterKey === item.key ? 'Đang thêm...' : 'Thêm ngay'}
+                  </button>
+                ) : null}
+              </div>
             );
           })}
           <div className="flex justify-end gap-2 pt-2">

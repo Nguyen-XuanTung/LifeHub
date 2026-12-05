@@ -66,7 +66,7 @@ test.describe.serial('LifeHub Document Library E2E Flows', () => {
 
     // 1. Navigate to Tài liệu
     await page.goto('/documents');
-    await expect(page.getByRole('heading', { name: 'Tài liệu cá nhân' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Tài liệu cá nhân' })).toBeVisible({ timeout: 12_000 });
 
     // 2. Create parent collection + nested collection with Icon & Color Picker + pin
     await page.getByRole('button', { name: 'Tạo bộ sưu tập', exact: true }).first().click();

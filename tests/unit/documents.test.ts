@@ -4,6 +4,7 @@ import {
   buildCollectionBreadcrumb,
   computeCollectionDocumentCounts,
   detectDocumentTypeFromUrl,
+  detectKnowledgeVerseResource,
   extractSharedUrlFromParams,
   findDuplicateDocuments,
   getGoogleDriveUploadUrl,
@@ -132,5 +133,34 @@ describe('Document Library Domain Logic', () => {
     }
     expect(searchIconCatalog('drive').some((i) => i.name === 'FolderOpen')).toBe(true);
     expect(searchIconCatalog('', 'audio').length).toBeGreaterThan(0);
+    expect(searchIconCatalog('knowledgeverse').some((i) => i.name === 'Orbit')).toBe(true);
+  });
+
+  it('detects KnowledgeVerse deep links and preserves query params + hash fragments in normalizeDocumentUrl', () => {
+    const lesson = detectKnowledgeVerseResource('https://knowledgeverse.hanpath.workers.dev/lesson/les-02-01');
+    expect(lesson).toMatchObject({
+      resourceLabel: 'Bài học KnowledgeVerse',
+      suggestedTitle: 'Bài học les-02-01',
+      suggestedIcon: 'BookOpen',
+      suggestedColor: '#1D4ED8',
+    });
+
+    const lab = detectKnowledgeVerseResource('https://knowledgeverse.hanpath.workers.dev/labs/sim-09');
+    expect(lab?.suggestedTitle).toBe('Mô phỏng sim-09');
+
+    const map = detectKnowledgeVerseResource('https://knowledgeverse.hanpath.workers.dev/maps?id=map-17');
+    expect(map?.suggestedTitle).toBe('Bản đồ map-17');
+
+    expect(
+      normalizeDocumentUrl('https://knowledgeverse.hanpath.workers.dev/maps?id=map-17&utm_source=test'),
+    ).toBe('https://knowledgeverse.hanpath.workers.dev/maps?id=map-17');
+
+    expect(
+      normalizeDocumentUrl('https://knowledgeverse.hanpath.workers.dev/lesson/les-02-01#sec-2'),
+    ).toBe('https://knowledgeverse.hanpath.workers.dev/lesson/les-02-01#sec-2');
+
+    expect(suggestDocumentTitleFromUrl('https://knowledgeverse.hanpath.workers.dev/videos')).toBe(
+      'Thư viện video KnowledgeVerse',
+    );
   });
 });

@@ -108,7 +108,7 @@ test.describe.serial('LifeHub 24 Core E2E Flows & Mobile QA', () => {
       }
     });
 
-    // Flow 17 (part 1): Verify all 5 official ecosystem apps exist automatically without manual import
+    // Flow 17 (part 1): Verify all 6 official ecosystem apps exist automatically without manual import
     await page.goto('/apps');
     await expect(page.getByRole('heading', { name: 'Thư viện ứng dụng' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'IELTSPathway' })).toBeVisible();
@@ -116,6 +116,7 @@ test.describe.serial('LifeHub 24 Core E2E Flows & Mobile QA', () => {
     await expect(page.getByRole('heading', { name: 'LingoWild' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'SystemLab' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Học AI with Tùng' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'KnowledgeVerse' })).toBeVisible();
 
     // Flow 3: Add custom website app
     await page.getByRole('button', { name: 'Thêm ứng dụng', exact: true }).click();
@@ -207,7 +208,7 @@ test.describe.serial('LifeHub 24 Core E2E Flows & Mobile QA', () => {
     await expect(page.getByText('Đang tạm dừng')).toBeVisible();
     await page.getByRole('button', { name: 'Tiếp tục' }).click();
     await page.getByRole('button', { name: 'Hoàn thành' }).click();
-    await expect(page.getByText('Đã lưu phiên tập trung.')).toBeVisible();
+    await expect(page.getByText(/Đã lưu phiên tập trung/)).toBeVisible();
     await expect(page.getByRole('img', { name: 'Biểu đồ nhiệt hoạt động 12 tuần' })).toBeVisible();
 
     // Flow 15: Dark mode toggle & persistence across reload

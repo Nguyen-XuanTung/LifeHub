@@ -20,6 +20,10 @@ LifeHub là trung tâm quản lý hệ sinh thái ứng dụng web cá nhân dà
 | --- | --- |
 | ![Màn hình Tài liệu chế độ sáng](docs/screenshots/desktop-documents-light.png) | ![Màn hình Tài liệu chế độ tối](docs/screenshots/desktop-documents-dark.png) |
 
+| Thư viện ứng dụng và KnowledgeVerse | Lối tắt KnowledgeVerse |
+| --- | --- |
+| ![Màn hình Ứng dụng có KnowledgeVerse](docs/screenshots/kv-apps-desktop-light.png) | ![Hộp thoại lối tắt KnowledgeVerse](docs/screenshots/kv-shortcuts-desktop.png) |
+
 ## Hệ sinh thái cá nhân đã kết nối
 
 | Dự án | Repository | Branch | Triển khai | Trạng thái | URL Production |
@@ -30,13 +34,14 @@ LifeHub là trung tâm quản lý hệ sinh thái ứng dụng web cá nhân dà
 | HanPath | `Nguyen-XuanTung/HanPath` | `main` | Cloudflare Workers Free | PRODUCTION HEALTHY (CI fixed `b80fa88`) | `https://hanpath.hanpath.workers.dev/` |
 | LifeHub | `Nguyen-XuanTung/LifeHub` | `main` | Cloudflare Workers Free + D1 Free | PRODUCTION VERIFIED / IOS DEVICE ACCEPTANCE PENDING | `https://lifehub.hanpath.workers.dev/` |
 | IELTSPathway | `Nguyen-XuanTung/IELTSPathway` | `main` | Cloudflare Workers Free + D1 Free | PRODUCTION HEALTHY (Auth configured) | `https://ielts-pathway.hanpath.workers.dev/` |
+| KnowledgeVerse | `Nguyen-XuanTung/KnowledgeVerse` | `main` | Cloudflare Workers Free + D1 Free | PRODUCTION HEALTHY | `https://knowledgeverse.hanpath.workers.dev/` |
 
 ## Tính năng đã triển khai
 
 - Màn hình Hôm nay: hiển thị ứng dụng đã ghim (chạm một lần mở trực tiếp website đích, nút phụ hoặc nhấn giữ mở lối tắt nhanh), việc hôm nay và quá hạn kèm thêm nhanh, nhắc nhở sắp tới với nút hoàn thành/nhắc lại sau/bỏ qua, mục tiêu học tập, hoạt động trong ngày, ứng dụng mở gần đây và tùy chỉnh bố cục hiển thị.
 - Công việc, Dự án và Lĩnh vực (`/tasks`): chế độ xem Inbox, Hôm nay, Sắp tới, Quá hạn, Tất cả, Đã hoàn thành, Dự án, Lưu trữ; chuyển đổi giữa Danh sách và Bảng Kanban (kéo thả và nút di chuyển trên điện thoại); quản lý bước nhỏ (subtasks), sắp xếp thứ tự, thao tác hàng loạt, liên kết dự án/ứng dụng/lịch/nhắc nhở đồng bộ một nguồn chân lý.
 - Ghi nhận nhanh và Bảng lệnh (`N` / `Ctrl+K`): phân tích văn bản tiếng Việt tự nhiên (ngày, giờ, mức ưu tiên, lặp lại, ứng dụng liên kết, thẻ `#tag`) và tìm kiếm hợp nhất toàn bộ ứng dụng, công việc, dự án, nhắc nhở, sự kiện.
-- Thư viện ứng dụng và tự đồng bộ hệ sinh thái: tự động đối soát idempotent theo `catalog_key` và `catalog_sync_state` (tài khoản mới và cũ tự có đủ 5 website IELTSPathway, HanPath, LingoWild, SystemLab, Học AI with Tùng, không ghi đè tùy chỉnh, tôn trọng xóa/lưu trữ, hỗ trợ khôi phục mặc định trong Cài đặt); thêm mới bằng URL chống SSRF, kéo thả sắp xếp thứ tự, chế độ lưới/danh sách, tìm kiếm và quản lý lối tắt con.
+- Thư viện ứng dụng và tự đồng bộ hệ sinh thái: tự động đối soát idempotent theo `catalog_key` và `catalog_sync_state` (`STARTER_CATALOG_VERSION = 3`: tài khoản mới và cũ tự có đủ 6 website IELTSPathway, HanPath, LingoWild, SystemLab, Học AI with Tùng và KnowledgeVerse với logo SVG chính thức, 11 lối tắt đã xác minh, không ghi đè tùy chỉnh, tôn trọng xóa/lưu trữ, hỗ trợ khôi phục và cảnh báo trùng URL trong Cài đặt/Ứng dụng); thêm mới bằng URL chống SSRF, kéo thả sắp xếp thứ tự, chế độ lưới/danh sách, tìm kiếm và thêm/sửa/xóa/sắp xếp lối tắt con.
 - Vòng đời cập nhật PWA chuẩn cho iOS và Desktop: gắn build ID thực tế từ git SHA vào cả bundle client, `sw.js` và `/version.json` (`Cache-Control: no-store`), `updateViaCache: 'none'`, tự kiểm tra khi mở lại ứng dụng (`visibilitychange`, `pageshow`, `online`) hoặc nhấn kiểm tra trong Cài đặt, chống reload loop, chỉ tự cập nhật khi an toàn và không xóa IndexedDB hay PushSubscription.
 - Bộ máy nhắc nhở và Web Push: hỗ trợ 10 kiểu lặp (một lần, hằng ngày, theo thứ, hằng tuần, chu kỳ N ngày, ngày trong tháng xử lý cuối tháng và năm nhuận, trước hạn chót, sau thời gian chưa mở app, mục tiêu chưa xong, nhắc nhở cá nhân), giờ yên tĩnh (quiet hours), múi giờ `Asia/Ho_Chi_Minh`, mã hóa RFC 8291 (`aes128gcm`) và ký VAPID RFC 8292 thuần Web Crypto.
 - Lịch và mục tiêu: xem theo lịch trình (agenda), tuần, tháng, hạn chót; tạo/sửa/xóa sự kiện và mục tiêu; hiển thị công việc đến hạn tránh đếm trùng với sự kiện liên kết; nhập và xuất tệp `.ics`.

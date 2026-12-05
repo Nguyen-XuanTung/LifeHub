@@ -4,6 +4,7 @@ import {
   detectDocumentTypeFromUrl,
   normalizeDocumentUrl,
 } from '../../shared/domain/documents';
+import { normalizeAppUrl } from '../../shared/domain/starterCatalog';
 import type { DocumentType, SyncConflict, SyncMutation } from '../../shared/domain/types';
 import {
   DocumentTypeSchema,
@@ -298,18 +299,53 @@ export async function handleSyncAndSettingsRoutes(
       );
     }
 
+    const existingAppsRows = await env.DB.prepare(
+      'SELECT id, catalog_key, url FROM applications WHERE user_id = ?',
+    )
+      .bind(auth.userId)
+      .all<{ id: string; catalog_key: string | null; url: string | null }>();
+    const existingAppIds = new Set(existingAppsRows.results.map((r) => r.id));
+    const existingCatalogKeys = new Set(
+      existingAppsRows.results.map((r) => r.catalog_key).filter((k): k is string => Boolean(k)),
+    );
+    const existingNormAppUrls = new Set(
+      existingAppsRows.results
+        .map((r) => normalizeAppUrl(r.url))
+        .filter((u): u is string => Boolean(u)),
+    );
+
     for (const a of d.applications) {
       const id = typeof a['id'] === 'string' ? a['id'] : crypto.randomUUID();
+      const catalogKey = typeof a['catalogKey'] === 'string' ? a['catalogKey'].slice(0, 64) : null;
       const name = typeof a['name'] === 'string' ? a['name'].slice(0, 80) : 'Ứng dụng';
       const urlVal = typeof a['url'] === 'string' && /^https?:\/\//i.test(a['url']) ? a['url'] : null;
+      const normUrl = normalizeAppUrl(urlVal);
+      if (
+        existingAppIds.has(id) ||
+        (catalogKey && existingCatalogKeys.has(catalogKey)) ||
+        (normUrl && existingNormAppUrls.has(normUrl))
+      ) {
+        continue;
+      }
+      existingAppIds.add(id);
+      if (catalogKey) existingCatalogKeys.add(catalogKey);
+      if (normUrl) existingNormAppUrls.add(normUrl);
+
+      const iconTypeRaw = a['iconType'];
+      const iconType =
+        iconTypeRaw === 'favicon' || iconTypeRaw === 'monogram' || iconTypeRaw === 'lucide'
+          ? iconTypeRaw
+          : 'lucide';
+
       stmts.push(
         env.DB.prepare(
           `INSERT OR IGNORE INTO applications
-           (id, user_id, category_id, name, description, url, url_configured, repo_url, docs_url, icon_type, icon_value, color, tags_json, is_pinned, is_favorite, is_hidden, is_archived, sort_order, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'lucide', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id, user_id, catalog_key, category_id, name, description, url, url_configured, repo_url, docs_url, icon_type, icon_value, color, tags_json, is_pinned, is_favorite, is_hidden, is_archived, sort_order, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).bind(
           id,
           auth.userId,
+          catalogKey,
           typeof a['categoryId'] === 'string' ? a['categoryId'] : null,
           name,
           typeof a['description'] === 'string' ? a['description'].slice(0, 300) : '',
@@ -317,6 +353,7 @@ export async function handleSyncAndSettingsRoutes(
           urlVal ? 1 : 0,
           typeof a['repoUrl'] === 'string' ? a['repoUrl'] : null,
           typeof a['docsUrl'] === 'string' ? a['docsUrl'] : null,
+          iconType,
           typeof a['iconValue'] === 'string' ? a['iconValue'] : 'Globe',
           typeof a['color'] === 'string' && /^#[0-9A-Fa-f]{6}$/.test(a['color']) ? a['color'] : '#315C49',
           JSON.stringify(Array.isArray(a['tags']) ? a['tags'] : []),
@@ -781,11 +818,19 @@ export async function handleSyncAndSettingsRoutes(
           }
         } else if (existing) {
           const p = m.payload;
+          const nextIconType =
+            p['iconType'] === 'lucide' || p['iconType'] === 'favicon' || p['iconType'] === 'monogram'
+              ? p['iconType']
+              : null;
           await env.DB.prepare(
             `UPDATE applications SET
                name = COALESCE(?, name), description = COALESCE(?, description),
-               url = ?, url_configured = ?, is_pinned = COALESCE(?, is_pinned),
-               is_favorite = COALESCE(?, is_favorite), version = version + 1, updated_at = ?
+               url = ?, url_configured = ?,
+               icon_type = COALESCE(?, icon_type), icon_value = COALESCE(?, icon_value),
+               color = COALESCE(?, color),
+               is_pinned = COALESCE(?, is_pinned), is_favorite = COALESCE(?, is_favorite),
+               is_hidden = COALESCE(?, is_hidden), is_archived = COALESCE(?, is_archived),
+               version = version + 1, updated_at = ?
              WHERE id = ? AND user_id = ?`,
           )
             .bind(
@@ -793,8 +838,13 @@ export async function handleSyncAndSettingsRoutes(
               typeof p['description'] === 'string' ? p['description'] : null,
               typeof p['url'] === 'string' ? p['url'] : (existing['url'] as string | null),
               typeof p['url'] === 'string' && p['url'] ? 1 : existing['url_configured'],
+              nextIconType,
+              typeof p['iconValue'] === 'string' ? p['iconValue'] : null,
+              typeof p['color'] === 'string' && /^#[0-9A-Fa-f]{6}$/.test(p['color']) ? p['color'] : null,
               typeof p['isPinned'] === 'boolean' ? (p['isPinned'] ? 1 : 0) : null,
               typeof p['isFavorite'] === 'boolean' ? (p['isFavorite'] ? 1 : 0) : null,
+              typeof p['isHidden'] === 'boolean' ? (p['isHidden'] ? 1 : 0) : null,
+              typeof p['isArchived'] === 'boolean' ? (p['isArchived'] ? 1 : 0) : null,
               nowIso,
               m.entityId,
               auth.userId,

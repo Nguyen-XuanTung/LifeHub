@@ -6,6 +6,7 @@ import {
   CalendarEventInputSchema,
   GoalInputSchema,
   UpdateCalendarEventSchema,
+  UpdateGoalSchema,
 } from '../../shared/domain/validation';
 import type { AuthenticatedContext, Env } from '../env';
 import {
@@ -15,6 +16,7 @@ import {
   mapApplicationRow,
   mapAreaRow,
   mapCalendarEventRow,
+  mapDocumentRow,
   mapFocusSessionRow,
   mapGoalRow,
   mapOccurrenceRow,
@@ -313,6 +315,52 @@ export async function handlePlannerAndAnalyticsRoutes(
   }
 
   const goalMatch = /^\/api\/goals\/([^/]+)$/.exec(url.pathname);
+  if (goalMatch && (request.method === 'PATCH' || request.method === 'PUT')) {
+    const goalId = goalMatch[1]!;
+    const existing = await env.DB.prepare('SELECT * FROM goals WHERE id = ? AND user_id = ?')
+      .bind(goalId, auth.userId)
+      .first<Record<string, unknown>>();
+    if (!existing) return errorResponse('NOT_FOUND', 'Không tìm thấy mục tiêu', 404);
+
+    const cur = mapGoalRow(existing);
+    const body = await request.json().catch(() => null);
+    const parsed = UpdateGoalSchema.safeParse(body);
+    if (!parsed.success) {
+      return errorResponse(
+        'VALIDATION_ERROR',
+        parsed.error.issues[0]?.message ?? 'Thông tin mục tiêu không hợp lệ',
+        400,
+      );
+    }
+
+    const d = parsed.data;
+    const nowIso = new Date().toISOString();
+    await env.DB.prepare(
+      `UPDATE goals SET
+         app_id = ?, title = ?, description = ?, period_type = ?,
+         target_count = ?, unit = ?, is_active = ?, version = version + 1, updated_at = ?
+       WHERE id = ? AND user_id = ?`,
+    )
+      .bind(
+        d.appId !== undefined ? d.appId : cur.appId,
+        d.title ?? cur.title,
+        d.description ?? cur.description,
+        d.periodType ?? cur.periodType,
+        d.targetCount ?? cur.targetCount,
+        d.unit ?? cur.unit,
+        (d.isActive ?? cur.isActive) ? 1 : 0,
+        nowIso,
+        goalId,
+        auth.userId,
+      )
+      .run();
+
+    const updatedRow = await env.DB.prepare('SELECT * FROM goals WHERE id = ? AND user_id = ?')
+      .bind(goalId, auth.userId)
+      .first<Record<string, unknown>>();
+    return jsonResponse({ goal: updatedRow ? mapGoalRow(updatedRow) : null });
+  }
+
   if (goalMatch && request.method === 'DELETE') {
     await env.DB.prepare('DELETE FROM goals WHERE id = ? AND user_id = ?')
       .bind(goalMatch[1]!, auth.userId)
@@ -478,7 +526,7 @@ export async function handlePlannerAndAnalyticsRoutes(
     const nowMs = Date.now();
     const cutoff90d = new Date(nowMs - 90 * 86_400_000).toISOString();
 
-    const [appsRes, actRes, focusRes, occRes, goalsRes, tasksRes, projectsRes, areasRes] = await Promise.all([
+    const [appsRes, actRes, focusRes, occRes, goalsRes, tasksRes, projectsRes, areasRes, docsRes] = await Promise.all([
       env.DB.prepare('SELECT * FROM applications WHERE user_id = ?').bind(auth.userId).all<Record<string, unknown>>(),
       env.DB.prepare('SELECT * FROM activity_events WHERE user_id = ? AND occurred_at >= ?')
         .bind(auth.userId, cutoff90d)
@@ -493,6 +541,7 @@ export async function handlePlannerAndAnalyticsRoutes(
       env.DB.prepare('SELECT * FROM tasks WHERE user_id = ?').bind(auth.userId).all<Record<string, unknown>>(),
       env.DB.prepare('SELECT * FROM projects WHERE user_id = ?').bind(auth.userId).all<Record<string, unknown>>(),
       env.DB.prepare('SELECT * FROM areas WHERE user_id = ?').bind(auth.userId).all<Record<string, unknown>>(),
+      env.DB.prepare('SELECT * FROM documents WHERE user_id = ? AND deleted_at IS NULL').bind(auth.userId).all<Record<string, unknown>>(),
     ]);
 
     const goalsWithProgress = await Promise.all(
@@ -518,6 +567,7 @@ export async function handlePlannerAndAnalyticsRoutes(
       tasks: hydratedTasks,
       projects: projectsRes.results.map(mapProjectRow),
       areas: areasRes.results.map(mapAreaRow),
+      documents: docsRes.results.map(mapDocumentRow),
       timezone: settings.timezone,
       nowUtcMs: nowMs,
     });

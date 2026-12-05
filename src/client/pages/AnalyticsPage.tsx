@@ -200,20 +200,25 @@ export function AnalyticsPage() {
           {/* Top Apps & Self-reported study form */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             <section className="lh-card p-4 sm:p-5 lg:col-span-7" aria-labelledby="top-apps-heading">
-              <h2 id="top-apps-heading" className="mb-3 text-base font-semibold">
-                Tần suất theo ứng dụng
-              </h2>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 id="top-apps-heading" className="text-base font-semibold">
+                  Tần suất theo ứng dụng
+                </h2>
+                <span className="text-[11px] text-[var(--muted)]">
+                  Chỉ đo hành động ghi nhận trong LifeHub
+                </span>
+              </div>
               {summary.topApps.length === 0 ? (
                 <div className="flex items-start gap-2.5 text-sm text-[var(--muted)]">
                   <Info size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
                   <span>
-                    Chưa có dữ liệu mở ứng dụng hoặc phiên tập trung. LifeHub không suy đoán thời gian học từ khoảng cách giữa các lần truy cập.
+                    Chưa có dữ liệu mở ứng dụng hoặc phiên tập trung. LifeHub chỉ đếm lượt mở, phiên tập trung, công việc, mục tiêu và tài liệu đã lưu tại đây, không đọc tiến độ bài học bên trong ứng dụng ngoài.
                   </span>
                 </div>
               ) : (
                 <ul className="divide-y divide-[var(--border)]">
                   {summary.topApps.map((st) => (
-                    <li key={st.appId} className="flex items-center justify-between gap-2 py-2.5 text-sm">
+                    <li key={st.appId} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
                       <div className="flex items-center gap-2.5">
                         <span
                           className="h-3 w-3 rounded-full"
@@ -223,8 +228,9 @@ export function AnalyticsPage() {
                         <span className="font-medium">{st.appName}</span>
                       </div>
                       <div className="tabular-nums text-xs text-[var(--muted)]">
-                        {st.launches} lượt mở, {st.focusMinutes}p tập trung
-                        {st.externalMinutes > 0 ? `, ${st.externalMinutes}p từ tích hợp` : ''}
+                        {st.launches} lượt mở, {st.focusSessionsCount} phiên ({st.focusMinutes}p),{' '}
+                        {st.tasksDoneCount} việc, {st.goalCheckinsCount} mục tiêu, {st.savedDocumentsCount} tài liệu
+                        {st.externalMinutes > 0 ? `, ${st.externalMinutes}p tích hợp` : ''}
                       </div>
                     </li>
                   ))}

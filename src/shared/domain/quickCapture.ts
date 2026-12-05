@@ -161,13 +161,22 @@ export function parseQuickCaptureText(
     .replace(/\s+/g, ' ')
     .trim();
 
-  // 6. Match linked application by name (non-destructive: keeps app name in title)
+  // 6. Match linked application by name or alias tag (non-destructive: keeps app name in title)
   const normInput = stripVietnameseTones(rawInput.toLowerCase());
   let matchedAppId: string | null = null;
   let matchedAppName: string | null = null;
   for (const app of apps) {
     const normApp = stripVietnameseTones(app.name.toLowerCase());
     if (normApp.length >= 3 && normInput.includes(normApp)) {
+      matchedAppId = app.id;
+      matchedAppName = app.name;
+      break;
+    }
+    const tagMatched = app.tags.some((tag) => {
+      const normalizedTag = stripVietnameseTones(tag.replace(/[-_]+/g, ' ').toLowerCase()).trim();
+      return normalizedTag.length >= 5 && normInput.includes(normalizedTag);
+    });
+    if (tagMatched) {
       matchedAppId = app.id;
       matchedAppName = app.name;
       break;

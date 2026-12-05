@@ -249,8 +249,8 @@ async function runUpgradeForEngine(engineName, browserType) {
       };
     }, engineName);
 
-    if (setupResult.appCount < 5) {
-      throw new Error(`[${engineName}] Expected >= 5 starter apps, got ${setupResult.appCount}`);
+    if (setupResult.appCount < 6) {
+      throw new Error(`[${engineName}] Expected >= 6 starter apps (including KnowledgeVerse), got ${setupResult.appCount}`);
     }
 
     // Step 5: Record offline data (queue mutation while offline, then reconnect & flush)
@@ -260,8 +260,12 @@ async function runUpgradeForEngine(engineName, browserType) {
     const offlineTitle = `OfflineUpgradeTask-${engineName}`;
     await page.getByLabel('Tiêu đề').fill(offlineTitle);
     await page.getByRole('button', { name: 'Tạo công việc' }).click();
+    const syncAfterOffline = page
+      .waitForResponse((res) => res.url().includes('/api/sync/pull') && res.status() === 200, { timeout: 10_000 })
+      .catch(() => null);
     await context.setOffline(false);
-    await page.waitForTimeout(800);
+    await syncAfterOffline;
+    await page.waitForLoadState('networkidle');
 
     // Step 6: Atomically deploy Version B on the same origin while the Version A PWA tab stays open!
     stopProcess(serverProc);
@@ -288,8 +292,12 @@ async function runUpgradeForEngine(engineName, browserType) {
     if (!disabledOffline) {
       throw new Error(`[${engineName}] Update button should disable when offline`);
     }
+    const syncBeforeReload = page
+      .waitForResponse((res) => res.url().includes('/api/sync/pull') && res.status() === 200, { timeout: 10_000 })
+      .catch(() => null);
     await context.setOffline(false);
-    await page.waitForTimeout(500);
+    await syncBeforeReload;
+    await page.waitForLoadState('networkidle');
 
     // Step 9: Click "Cập nhật và mở lại" and wait for reload to Version B
     await Promise.all([
@@ -333,6 +341,7 @@ async function runUpgradeForEngine(engineName, browserType) {
         cacheKeys,
         hasHandoff,
         appCount: apps.length,
+        hasKnowledgeVerse: apps.some((a) => a.catalogKey === 'knowledgeverse'),
         duplicateCatalogKeys: catalogKeys.length - uniqueCatalogKeys.size,
         firstAppId: apps[0]?.id ?? null,
         hasTask: tasks.some((t) => t.title === expected.taskTitle),
@@ -363,6 +372,7 @@ async function runUpgradeForEngine(engineName, browserType) {
     if (!postUpgrade.hasReminder) throw new Error(`[${engineName}] Reminder lost after upgrade!`);
     if (!postUpgrade.hasCollection) throw new Error(`[${engineName}] Document collection lost after upgrade!`);
     if (!postUpgrade.hasDocument) throw new Error(`[${engineName}] Document lost after upgrade!`);
+    if (!postUpgrade.hasKnowledgeVerse) throw new Error(`[${engineName}] KnowledgeVerse missing after upgrade!`);
     if (!postUpgrade.hasHandoff) throw new Error(`[${engineName}] Notification handoff cache lost after upgrade!`);
     if (postUpgrade.cacheKeys.includes(`lifehub-shell-${VERSION_A}`)) {
       throw new Error(`[${engineName}] Stale Version A cache was not evicted!`);

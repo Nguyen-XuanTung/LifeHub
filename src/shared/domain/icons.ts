@@ -107,6 +107,7 @@ export const ICON_CATALOG: IconCatalogEntry[] = [
   { name: 'FlaskConical', labelVi: 'Thí nghiệm', category: 'science', keywords: 'hoa hoc lab thuc hanh' },
   { name: 'Brain', labelVi: 'Trí tuệ nhân tạo', category: 'science', keywords: 'ai machine learning nao bo' },
   { name: 'Microscope', labelVi: 'Phân tích sâu', category: 'science', keywords: 'sinh hoc phan tich' },
+  { name: 'Orbit', labelVi: 'Vũ trụ và quỹ đạo', category: 'science', keywords: 'vu tru tri thuc knowledgeverse kham pha hanh tinh' },
   { name: 'Compass', labelVi: 'Định hướng nghiên cứu', category: 'science', keywords: 'tham khao ban do' },
   // Cá nhân
   { name: 'User', labelVi: 'Cá nhân', category: 'personal', keywords: 'ho so ca nhan giay to' },
