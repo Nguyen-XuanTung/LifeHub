@@ -3,11 +3,11 @@
 ## 1. Cách mở AI Cockpit
 Mở LifeHub, chọn **AI Cockpit** ở thanh điều hướng bên trái (trên máy tính) hoặc nhấn biểu tượng đồng hồ đo trên thanh trên cùng (trên điện thoại). Ngoài ra có thể nhấn `Ctrl+K` và chọn **Đi tới AI Cockpit**.
 
-## 2. Cách thêm tài khoản Gmail
-Nhấn **Thêm** trong trang AI Cockpit của LifeHub hoặc mở **AI Cockpit Companion** trên Windows rồi nhấn **Thêm tài khoản Google...**. Luồng đăng nhập trình duyệt chính thức của `agy.exe` sẽ mở để bạn chọn tài khoản Google.
+## 2. Cách thêm tài khoản Gmail (v1.0.2)
+Nhấn **Thêm** trong trang AI Cockpit của LifeHub để tạo hồ sơ theo dõi mới, hoặc mở **AI Cockpit Companion** trên Windows và nhấn **Thêm hồ sơ OS Keyring chính thức...** để đồng bộ trực tiếp tài khoản đang đăng nhập trong `agy.exe` (dùng OS Keyring chính thức của Google, không trích xuất token OAuth).
 
 ## 3. Cách thêm nhiều tài khoản
-Thực hiện **Thêm tài khoản Google...** cho từng tài khoản (hỗ trợ 5 đến 10+ tài khoản). Mỗi tài khoản chạy trên một hồ sơ tách biệt và được mã hóa DPAPI riêng trên Windows.
+Đối với 5 đến 10+ tài khoản Google, bạn có thể tạo từng hồ sơ trên LifeHub / Web Dashboard rồi cập nhật bằng **Nhập snapshot thủ công** (hoặc chuyển tài khoản bằng `agy auth login` trên CLI chính thức). Chế độ đa hồ sơ file thử nghiệm được tắt mặc định để đảm bảo tuân thủ điều khoản dịch vụ.
 
 ## 4. Có cần đăng nhập lại không?
 Không. Phiên LifeHub duy trì 30 ngày và mỗi hồ sơ trên Companion tự làm mới token khi còn hiệu lực. Chỉ khi Google thu hồi hoặc hết hạn phiên của một tài khoản cụ thể, LifeHub mới hiển thị trạng thái cần xác thực lại cho tài khoản đó.

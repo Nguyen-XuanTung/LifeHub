@@ -472,7 +472,7 @@ export function AiCockpitPage() {
                       rel="noopener noreferrer"
                       className="lh-btn-secondary text-xs no-underline"
                     >
-                      Tải Windows Companion (v1.0.1)
+                      Tải Windows Companion (v1.0.2)
                     </a>
                   </div>
                 </div>
@@ -631,7 +631,7 @@ export function AiCockpitPage() {
                 <ol className="list-decimal pl-5 space-y-1 text-[var(--text-secondary)]">
                   <li>Tải gói Windows Companion và chạy file cài đặt trên máy Windows có Antigravity CLI.</li>
                   <li>Nhấn Tạo mã ghép nối (định dạng WIN-XXXXX-XXXXX) rồi dán vào Windows Companion.</li>
-                  <li>Nhấn Thêm tài khoản Google trong Companion để xác thực qua trình duyệt Google chính thức.</li>
+                  <li>Mặc định Companion chỉ đọc tài khoản đang đăng nhập trong OS Keyring chính thức qua agy.exe usage --json; các tài khoản khác theo dõi qua CLI chính thức hoặc nhập snapshot thủ công.</li>
                 </ol>
                 <div className="flex flex-wrap gap-2 pt-1">
                   <a
@@ -640,7 +640,7 @@ export function AiCockpitPage() {
                     rel="noopener noreferrer"
                     className="lh-btn-secondary min-h-[34px] px-3 text-xs no-underline"
                   >
-                    Tải Windows Companion (v1.0.1)
+                    Tải Windows Companion (v1.0.2)
                   </a>
                   <a
                     href="https://antigravity.google/docs/install"
