@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   Bell,
+  Check,
+  Copy,
   ExternalLink,
   KeyRound,
   Plus,
@@ -35,7 +37,8 @@ interface AccountDto {
   id: string;
   displayName: string;
   email: string | null;
-  planTier: 'free' | 'pro' | 'ultra' | 'unknown';
+  planTier: 'free' | 'paid' | 'pro' | 'ultra' | 'unknown';
+  planSource?: string;
   connectionStatus: string;
   accountGroup: string;
   notes: string;
@@ -46,7 +49,7 @@ interface AccountDto {
 
 interface OverviewDto {
   totalAccounts: number;
-  planCounts: { ultra: number; pro: number; free: number; unknown: number };
+  planCounts: { ultra: number; pro: number; paid?: number; free: number; unknown: number };
   needsReauthCount: number;
   lowQuotaCount: number;
   exhaustedCount: number;
@@ -93,7 +96,7 @@ function formatCountdown(isoUtc: string | null): string {
   const target = Date.parse(isoUtc);
   if (!Number.isFinite(target)) return 'Chưa xác định';
   const diff = target - Date.now();
-  if (diff <= 0) return 'Đã đến hạn reset';
+  if (diff <= 0) return 'Đã qua mốc reset (chờ đồng bộ mới)';
   const mins = Math.floor(diff / 60_000);
   const days = Math.floor(mins / 1440);
   const hours = Math.floor((mins % 1440) / 60);
@@ -114,9 +117,10 @@ export function AiCockpitPage() {
   const [planFilter, setPlanFilter] = useState('all');
   const [historySnapshots, setHistorySnapshots] = useState<SnapshotDto[]>([]);
   const [newName, setNewName] = useState('');
-  const [newPlan, setNewPlan] = useState<'unknown' | 'free' | 'pro' | 'ultra'>('unknown');
+  const [newPlan, setNewPlan] = useState<'unknown' | 'free' | 'paid' | 'pro' | 'ultra'>('unknown');
   const [newGroup, setNewGroup] = useState('Cá nhân');
   const [pairCodeInfo, setPairCodeInfo] = useState<{ pairCode: string; expiresAt: string } | null>(null);
+  const [copiedPair, setCopiedPair] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -242,6 +246,17 @@ export function AiCockpitPage() {
     }
   }
 
+  async function handleCopyPairCode() {
+    if (!pairCodeInfo) return;
+    try {
+      await navigator.clipboard.writeText(pairCodeInfo.pairCode);
+      setCopiedPair(true);
+      setTimeout(() => setCopiedPair(false), 2000);
+    } catch {
+      setCopiedPair(false);
+    }
+  }
+
   return (
     <div className="lh-fade-in space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -324,9 +339,9 @@ export function AiCockpitPage() {
               <div className="mt-1 tabular-nums text-2xl font-bold">{data.overview.totalAccounts}</div>
             </div>
             <div className="lh-card p-4">
-              <div className="text-xs text-[var(--muted)]">Ultra / Pro / Free</div>
+              <div className="text-xs text-[var(--muted)]">Trả phí / Free</div>
               <div className="mt-1 tabular-nums text-sm font-semibold">
-                {data.overview.planCounts.ultra} Ultra · {data.overview.planCounts.pro} Pro · {data.overview.planCounts.free} Free
+                {data.overview.planCounts.ultra} Ultra · {data.overview.planCounts.pro} Pro · {data.overview.planCounts.paid ?? 0} Trả phí · {data.overview.planCounts.free} Free
               </div>
             </div>
             <div className="lh-card p-4">
@@ -397,6 +412,7 @@ export function AiCockpitPage() {
                 >
                   <option value="unknown">Gói: Chưa rõ</option>
                   <option value="free">Free</option>
+                  <option value="paid">Trả phí (chưa rõ Pro/Ultra)</option>
                   <option value="pro">Google AI Pro</option>
                   <option value="ultra">Google AI Ultra</option>
                 </select>
@@ -435,13 +451,30 @@ export function AiCockpitPage() {
                   <option value="all">Tất cả gói</option>
                   <option value="ultra">Ultra</option>
                   <option value="pro">Pro</option>
+                  <option value="paid">Trả phí</option>
                   <option value="free">Free</option>
                 </select>
               </div>
 
               {filteredAccounts.length === 0 ? (
-                <div className="lh-card p-6 text-center text-sm text-[var(--muted)]">
-                  Chưa có tài khoản phù hợp.
+                <div className="lh-card p-6 space-y-3 text-sm text-[var(--muted)]">
+                  <div className="font-medium text-[var(--text)]">Chưa có tài khoản phù hợp hoặc chưa kết nối Windows Companion.</div>
+                  <p className="text-xs">
+                    Để bắt đầu: 1. Tải Windows Companion mới nhất · 2. Mở tab Kết nối để tạo mã ghép nối WIN-XXXXX-XXXXX · 3. Thêm các tài khoản Google trực tiếp trong Companion.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className="lh-btn-primary text-xs" onClick={() => setTab('connections')}>
+                      Đi tới Kết nối và tạo mã
+                    </button>
+                    <a
+                      href="https://github.com/Nguyen-XuanTung/AI_Cockpit/releases/latest"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="lh-btn-secondary text-xs no-underline"
+                    >
+                      Tải Windows Companion (v1.0.1)
+                    </a>
+                  </div>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -451,7 +484,7 @@ export function AiCockpitPage() {
                         <div className="min-w-0">
                           <div className="font-semibold text-[var(--text)]">{acc.displayName}</div>
                           <div className="text-xs text-[var(--muted)]">
-                            {acc.planTier.toUpperCase()} · {acc.connectionStatus}
+                            {acc.planTier === 'paid' ? 'TRẢ PHÍ' : acc.planTier === 'unknown' ? 'CHƯA RÕ' : acc.planTier.toUpperCase()} · {acc.connectionStatus}
                             {acc.isStale ? ' · Dữ liệu đệm cũ' : ''}
                           </div>
                         </div>
@@ -479,11 +512,13 @@ export function AiCockpitPage() {
                                   {g.groupName} ({g.windowType})
                                 </span>
                                 <span className="tabular-nums font-semibold">
-                                  {g.quotaCategory === 'google_ai_credits'
-                                    ? `${g.remainingAmount ?? 0} credits`
-                                    : g.remainingPercent !== null
-                                      ? `${g.remainingPercent}%`
-                                      : 'N/A'}
+                                  {g.availabilityStatus === 'disabled'
+                                    ? 'Tạm vô hiệu hóa'
+                                    : g.quotaCategory === 'google_ai_credits'
+                                      ? `${g.remainingAmount ?? 0} credits`
+                                      : g.remainingPercent !== null
+                                        ? `${g.remainingPercent}%`
+                                        : 'Chưa rõ'}
                                 </span>
                               </div>
                               {g.remainingPercent !== null ? (
@@ -573,13 +608,50 @@ export function AiCockpitPage() {
               </div>
 
               {pairCodeInfo ? (
-                <div className="rounded-xl border border-[var(--primary)] bg-[var(--primary-soft)] p-3 text-center">
+                <div className="rounded-xl border border-[var(--primary)] bg-[var(--primary-soft)] p-3 text-center space-y-2">
                   <div className="font-mono text-xl font-bold tracking-widest">{pairCodeInfo.pairCode}</div>
+                  <div>
+                    <button
+                      type="button"
+                      className="lh-btn-secondary min-h-[34px] px-3 text-xs"
+                      onClick={() => void handleCopyPairCode()}
+                    >
+                      {copiedPair ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                      <span>{copiedPair ? 'Đã sao chép mã' : 'Sao chép mã'}</span>
+                    </button>
+                  </div>
                   <div className="text-xs text-[var(--muted)]">
                     Hết hạn lúc {formatVnTime(pairCodeInfo.expiresAt, timezone)}
                   </div>
                 </div>
               ) : null}
+
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-3.5 text-xs space-y-2">
+                <div className="font-semibold text-[var(--text)]">Hướng dẫn ghép nối nhanh (không cần mở terminal):</div>
+                <ol className="list-decimal pl-5 space-y-1 text-[var(--text-secondary)]">
+                  <li>Tải gói Windows Companion và chạy file cài đặt trên máy Windows có Antigravity CLI.</li>
+                  <li>Nhấn Tạo mã ghép nối (định dạng WIN-XXXXX-XXXXX) rồi dán vào Windows Companion.</li>
+                  <li>Nhấn Thêm tài khoản Google trong Companion để xác thực qua trình duyệt Google chính thức.</li>
+                </ol>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <a
+                    href="https://github.com/Nguyen-XuanTung/AI_Cockpit/releases/latest"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="lh-btn-secondary min-h-[34px] px-3 text-xs no-underline"
+                  >
+                    Tải Windows Companion (v1.0.1)
+                  </a>
+                  <a
+                    href="https://antigravity.google/docs/install"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="lh-btn-secondary min-h-[34px] px-3 text-xs no-underline"
+                  >
+                    Cài Google Antigravity CLI
+                  </a>
+                </div>
+              </div>
 
               <div className="border-t border-[var(--border)] pt-3 flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div className="flex items-center gap-2 text-[var(--text-secondary)]">

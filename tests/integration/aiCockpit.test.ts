@@ -195,7 +195,7 @@ describe('LifeHub AI Cockpit Integration, Security & Webhook Suite', () => {
           if (u.endsWith('/overview')) {
             return new Response(
               JSON.stringify({
-                overview: { totalAccounts: 1, planCounts: { ultra: 1, pro: 0, free: 0, unknown: 0 }, needsReauthCount: 0, lowQuotaCount: 0, exhaustedCount: 0, staleAccountsCount: 0, lastSyncedAt: null, companionOnline: true },
+                overview: { totalAccounts: 1, planCounts: { ultra: 1, pro: 0, paid: 0, free: 0, unknown: 0 }, needsReauthCount: 0, lowQuotaCount: 0, exhaustedCount: 0, staleAccountsCount: 0, lastSyncedAt: null, companionOnline: true },
                 settings: { timezone: 'Asia/Ho_Chi_Minh' },
                 recentAlerts: [],
               }),

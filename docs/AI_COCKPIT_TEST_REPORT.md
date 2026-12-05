@@ -11,7 +11,7 @@ Tài liệu này tổng hợp kết quả kiểm thử thực tế sau khi tích
 | Unit tests | `npm run test:unit` | Đạt | 5 tệp kiểm thử, 33/33 test cases đạt |
 | Integration tests | `npm run test:integration` | Đạt | 2 tệp kiểm thử, 15/15 test cases đạt (`worker.test.ts` 12/12, `aiCockpit.test.ts` 3/3) |
 | Production build | `npm run build` | Đạt | Build Vite client (`dist/client/`) và Service Worker (`dist/client/sw.js`) |
-| End-to-End (Playwright) | `npm run test:e2e` | Đạt | 6/6 kịch bản đạt trên Chromium Desktop, Chromium Mobile và WebKit Mobile |
+| End-to-End (Playwright) | `npm run test:e2e` | Đạt | 6/6 kịch bản đạt trên Chromium Desktop, Chromium Mobile và WebKit Mobile (bao gồm kiểm tra 5 kích thước `375x812`, `390x844`, `768x1024`, `1366x768`, `1920x1080` cho `/ai-cockpit`) |
 | Dependency audit | `npm audit --omit=dev --audit-level=high` | Đạt | `found 0 vulnerabilities` |
 
 ## 2. Phạm vi kiểm thử bảo mật và hồi quy

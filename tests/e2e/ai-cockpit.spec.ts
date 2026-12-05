@@ -30,7 +30,7 @@ test.describe('LifeHub AI Cockpit Module Integration E2E', () => {
           dashboardUrl: 'https://ai-cockpit.hanpath.workers.dev/',
           overview: {
             totalAccounts: 2,
-            planCounts: { ultra: 1, pro: 1, free: 0, unknown: 0 },
+            planCounts: { ultra: 1, pro: 0, paid: 1, free: 0, unknown: 0 },
             needsReauthCount: 0,
             lowQuotaCount: 1,
             exhaustedCount: 0,
@@ -70,9 +70,10 @@ test.describe('LifeHub AI Cockpit Module Integration E2E', () => {
             },
             {
               id: 'acc-2',
-              displayName: 'Pro Fixture',
+              displayName: 'Paid Fixture',
               email: null,
-              planTier: 'pro',
+              planTier: 'paid',
+              planSource: 'inferred',
               connectionStatus: 'connected',
               accountGroup: 'Dự phòng',
               notes: '',
@@ -90,7 +91,7 @@ test.describe('LifeHub AI Cockpit Module Integration E2E', () => {
                   remainingPercent: 14,
                   remainingAmount: null,
                   unit: 'percent',
-                  resetAtUtc: '2026-12-05T14:30:00Z',
+                  resetAtUtc: '2026-12-01T00:00:00Z',
                   availabilityStatus: 'low',
                   dataSource: 'live_cli',
                   fetchedAt: '2026-12-05T10:30:00Z',
@@ -104,14 +105,27 @@ test.describe('LifeHub AI Cockpit Module Integration E2E', () => {
 
     await page.getByRole('button', { name: 'Làm mới' }).click();
     await expect(page.getByText('Ultra Fixture')).toBeVisible();
-    await expect(page.getByText('Pro Fixture')).toBeVisible();
+    await expect(page.getByText('Paid Fixture')).toBeVisible();
     await expect(page.getByText('86%')).toBeVisible();
     await expect(page.getByText('14%')).toBeVisible();
+    await expect(page.getByText(/Đã qua mốc reset/)).toBeVisible();
 
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth + 1,
-    );
-    expect(overflow).toBe(false);
+    await page.getByRole('button', { name: 'Kết nối và Thông báo' }).click();
+    await expect(page.getByText(/WIN-XXXXX-XXXXX/)).toBeVisible();
+
+    for (const vp of [
+      { width: 375, height: 812 },
+      { width: 390, height: 844 },
+      { width: 768, height: 1024 },
+      { width: 1366, height: 768 },
+      { width: 1920, height: 1080 },
+    ]) {
+      await page.setViewportSize(vp);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth + 1,
+      );
+      expect(overflow).toBe(false);
+    }
     expect(consoleErrors).toEqual([]);
   });
 });
