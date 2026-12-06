@@ -186,18 +186,10 @@ export function AiCockpitPage() {
     });
   }, [accounts, planFilter, search]);
 
-  async function handleOpenFullDashboard() {
+  function handleOpenFullDashboard() {
     setErrorMessage(null);
-    try {
-      const res = await apiFetch<{ url: string }>('/api/ai-cockpit/handoff', {
-        method: 'POST',
-        json: {},
-      });
-      window.open(res.url, '_blank', 'noopener,noreferrer');
-    } catch {
-      const fallbackUrl = data?.dashboardUrl || 'https://ai-cockpit.hanpath.workers.dev/';
-      window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
-    }
+    const targetUrl = data?.dashboardUrl || 'https://ai-cockpit.hanpath.workers.dev/';
+    window.open(targetUrl, '_blank', 'noopener,noreferrer');
   }
 
   async function handleCreateAccount(e: React.FormEvent) {
