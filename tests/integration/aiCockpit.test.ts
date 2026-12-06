@@ -7,7 +7,11 @@ import type { Env } from '../../src/worker/env';
 import worker from '../../src/worker/index';
 import { generateVapidKeyPair } from '../../src/worker/infrastructure/webPush';
 import { sha256Base64Url } from '../../src/worker/middleware/auth';
-import { handleAiCockpitRoutes, handleAiCockpitWebhook } from '../../src/worker/routes/aiCockpitRoutes';
+import {
+  handleAiCockpitPublicSsoStart,
+  handleAiCockpitRoutes,
+  handleAiCockpitWebhook,
+} from '../../src/worker/routes/aiCockpitRoutes';
 
 let proxy: Awaited<ReturnType<typeof getPlatformProxy<Env>>>;
 let env: Env;
@@ -256,7 +260,205 @@ describe('LifeHub AI Cockpit Integration, Security & Webhook Suite', () => {
       env,
     );
     expect(ssoHtmlUnauth.status).toBe(302);
-    expect(ssoHtmlUnauth.headers.get('Location')).toBe('/login');
+    expect(ssoHtmlUnauth.headers.get('Location')).toBe(
+      '/login?next=%2Fapi%2Fai-cockpit%2Fsso-start%3FreturnPath%3D%252F',
+    );
+  });
+
+  it('reproduces public workers.dev 404 regression and routes SSO & proxy via env.AI_COCKPIT Service Binding', async () => {
+    const loginRes = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/auth/dev-login', { method: 'POST' }),
+      env,
+    );
+    const cookies = extractCookies(loginRes);
+    const ownerCookie = `lh_session=${cookies['lh_session']}; lh_csrf=${cookies['lh_csrf']}`;
+    const ownerCsrf = cookies['lh_csrf'] ?? '';
+
+    // 1. Reproduce non-JSON 404 returned when Cloudflare blocks workers.dev -> workers.dev subrequest (error 1042)
+    const simulatedCf404Fetch: typeof fetch = async () =>
+      new Response('error code: 1042', {
+        status: 404,
+        headers: { 'Content-Type': 'text/plain' },
+      });
+
+    const api404Res = await handleAiCockpitPublicSsoStart(
+      new Request('https://lifehub.hanpath.workers.dev/api/ai-cockpit/sso-start?returnPath=%2F', {
+        headers: { Cookie: ownerCookie },
+      }),
+      new URL('https://lifehub.hanpath.workers.dev/api/ai-cockpit/sso-start?returnPath=%2F'),
+      env,
+      simulatedCf404Fetch,
+    );
+    expect(api404Res?.status).toBe(503);
+    const api404Json = (await api404Res!.json()) as { error: { code: string; message: string } };
+    expect(api404Json.error.code).toBe('AI_COCKPIT_UNAVAILABLE');
+    expect(api404Json.error.message).toBe('AI Cockpit trả lỗi (404)');
+
+    const browser404Res = await handleAiCockpitPublicSsoStart(
+      new Request('https://lifehub.hanpath.workers.dev/api/ai-cockpit/sso-start?returnPath=%2F', {
+        headers: { Cookie: ownerCookie, Accept: 'text/html' },
+      }),
+      new URL('https://lifehub.hanpath.workers.dev/api/ai-cockpit/sso-start?returnPath=%2F'),
+      env,
+      simulatedCf404Fetch,
+    );
+    expect(browser404Res?.status).toBe(503);
+    expect(browser404Res?.headers.get('Content-Type')).toContain('text/html');
+    const htmlBody = await browser404Res!.text();
+    expect(htmlBody).toContain('Không thể mở AI Cockpit lúc này');
+    expect(htmlBody).toContain('Thử lại');
+    expect(htmlBody).toContain('Quay lại LifeHub');
+
+    // 2. Service Binding routing via env.AI_COCKPIT (even without AI_COCKPIT_API_URL)
+    const capturedRequests: Array<{ url: string; method: string; authHeader: string | null }> = [];
+    const boundEnv: Env = {
+      ...env,
+      AI_COCKPIT_PUBLIC_URL: 'https://ai-cockpit.hanpath.workers.dev',
+      AI_COCKPIT: {
+        fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+          const req = input instanceof Request ? input : new Request(input, init);
+          const u = new URL(req.url);
+          capturedRequests.push({
+            url: req.url,
+            method: req.method,
+            authHeader: req.headers.get('Authorization'),
+          });
+          if (req.headers.get('Authorization') !== `Bearer ${env.AI_COCKPIT_SERVICE_TOKEN}`) {
+            return new Response(JSON.stringify({ error: { code: 'UNAUTHORIZED', message: 'Denied' } }), {
+              status: 401,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          if (u.pathname === '/api/v1/auth/handoff/create' && req.method === 'POST') {
+            return new Response(
+              JSON.stringify({
+                token: 'tok_sb_handoff_123',
+                handoffPath: '/auth/handoff?token=tok_sb_handoff_123',
+                expiresAt: '2026-12-06T12:00:00Z',
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          if (u.pathname === '/api/v1/overview') {
+            return new Response(
+              JSON.stringify({
+                overview: {
+                  totalAccounts: 1,
+                  planCounts: { ultra: 1, pro: 0, paid: 0, free: 0, unknown: 0 },
+                  needsReauthCount: 0,
+                  lowQuotaCount: 0,
+                  exhaustedCount: 0,
+                  staleAccountsCount: 0,
+                  lastSyncedAt: null,
+                  companionOnline: true,
+                },
+                settings: { timezone: 'Asia/Ho_Chi_Minh' },
+                recentAlerts: [],
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          if (u.pathname === '/api/v1/accounts') {
+            return new Response(JSON.stringify({ accounts: [{ id: 'a-sb', displayName: 'SB Ultra' }] }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          if (u.pathname === '/api/v1/devices') {
+            return new Response(JSON.stringify({ devices: [] }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          if (u.pathname === '/api/v1/devices/pair-code' && req.method === 'POST') {
+            return new Response(
+              JSON.stringify({ pairCode: 'WIN-23456-789AB', expiresAt: '2026-12-06T12:10:00Z' }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          if (u.pathname === '/api/v1/devices/commands' && req.method === 'POST') {
+            return new Response(
+              JSON.stringify({
+                command: { id: 'cmd-1', commandType: 'connect_google_account', status: 'pending' },
+              }),
+              { status: 201, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          return new Response('Not found', { status: 404 });
+        },
+      } as unknown as Fetcher,
+    };
+
+    delete boundEnv.AI_COCKPIT_API_URL;
+
+    const ssoStartRes = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/ai-cockpit/sso-start?returnPath=%2Faccounts', {
+        headers: { Cookie: ownerCookie, Accept: 'text/html' },
+      }),
+      boundEnv,
+    );
+    expect(ssoStartRes.status).toBe(302);
+    expect(ssoStartRes.headers.get('Location')).toBe(
+      'https://ai-cockpit.hanpath.workers.dev/auth/handoff?token=tok_sb_handoff_123&next=%2Faccounts',
+    );
+    expect(capturedRequests[0]?.url).toBe('https://ai-cockpit.internal/api/v1/auth/handoff/create');
+    expect(capturedRequests[0]?.authHeader).toBe(`Bearer ${env.AI_COCKPIT_SERVICE_TOKEN}`);
+
+    const proxyOverview = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/ai-cockpit/overview', {
+        headers: { Cookie: ownerCookie },
+      }),
+      boundEnv,
+    );
+    expect(proxyOverview.status).toBe(200);
+    const proxyOvJson = (await proxyOverview.json()) as {
+      available: boolean;
+      dashboardUrl: string;
+      accounts: Array<{ displayName: string }>;
+    };
+    expect(proxyOvJson.available).toBe(true);
+    expect(proxyOvJson.dashboardUrl).toBe('https://ai-cockpit.hanpath.workers.dev');
+    expect(proxyOvJson.accounts[0]?.displayName).toBe('SB Ultra');
+
+    const proxyPair = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/ai-cockpit/devices/pair-code', {
+        method: 'POST',
+        headers: {
+          Cookie: ownerCookie,
+          'X-CSRF-Token': ownerCsrf,
+          Origin: 'https://lifehub.hanpath.workers.dev',
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+      }),
+      boundEnv,
+    );
+    expect(proxyPair.status).toBe(200);
+
+    const proxyCmd = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/ai-cockpit/devices/commands', {
+        method: 'POST',
+        headers: {
+          Cookie: ownerCookie,
+          'X-CSRF-Token': ownerCsrf,
+          Origin: 'https://lifehub.hanpath.workers.dev',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ commandType: 'connect_google_account' }),
+      }),
+      boundEnv,
+    );
+    expect(proxyCmd.status).toBe(201);
+
+    // Non-owner user rejected 403 on sso-start HTML
+    const nonOwnerRes = await worker.fetch(
+      new Request('https://lifehub.hanpath.workers.dev/api/ai-cockpit/sso-start?returnPath=%2F', {
+        headers: { Cookie: 'lh_session=friend_session_raw_token_1234567890; lh_csrf=x', Accept: 'text/html' },
+      }),
+      boundEnv,
+    );
+    expect(nonOwnerRes.status).toBe(403);
+    expect(nonOwnerRes.headers.get('Content-Type')).toContain('text/html');
   });
 
   it('verifies webhook HMAC signature, rejects replay, and defers alerts during quiet hours', async () => {

@@ -11,6 +11,8 @@ export interface Env {
   VAPID_SUBJECT?: string;
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
+  AI_COCKPIT?: Fetcher;
+  AI_COCKPIT_PUBLIC_URL?: string;
   AI_COCKPIT_API_URL?: string;
   AI_COCKPIT_SERVICE_TOKEN?: string;
   AI_COCKPIT_WEBHOOK_SECRET?: string;

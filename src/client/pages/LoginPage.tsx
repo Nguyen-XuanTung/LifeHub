@@ -10,6 +10,14 @@ interface AuthStatusResponse {
   environment: string;
 }
 
+function getSafeSsoNextPath(): string | null {
+  const raw = new URLSearchParams(window.location.search).get('next')?.trim() ?? '';
+  if (/^\/api\/ai-cockpit\/sso-start(\?[^#]*)?$/.test(raw)) {
+    return raw;
+  }
+  return null;
+}
+
 export function LoginPage() {
   const { setAuthenticatedUser, refreshAll } = useAppState();
   const [status, setStatus] = useState<AuthStatusResponse | null>(null);
@@ -61,6 +69,11 @@ export function LoginPage() {
         },
       });
       setAccessKey('');
+      const ssoNext = getSafeSsoNextPath();
+      if (ssoNext) {
+        window.location.assign(ssoNext);
+        return;
+      }
       setAuthenticatedUser(res.user);
       await refreshAll();
     } catch (err) {
@@ -75,6 +88,11 @@ export function LoginPage() {
     setErrorMsg(null);
     try {
       const res = await apiFetch<{ user: AuthUser }>('/api/auth/dev-login', { method: 'POST' });
+      const ssoNext = getSafeSsoNextPath();
+      if (ssoNext) {
+        window.location.assign(ssoNext);
+        return;
+      }
       setAuthenticatedUser(res.user);
       await refreshAll();
     } catch (err) {
@@ -94,6 +112,11 @@ export function LoginPage() {
         method: 'POST',
         json: { code: pairCode.trim(), deviceLabel: deviceLabel.trim() || 'iPhone PWA' },
       });
+      const ssoNext = getSafeSsoNextPath();
+      if (ssoNext) {
+        window.location.assign(ssoNext);
+        return;
+      }
       setAuthenticatedUser(res.user);
       await refreshAll();
     } catch (err) {

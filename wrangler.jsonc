@@ -22,8 +22,15 @@
   "triggers": {
     "crons": ["* * * * *"]
   },
+  "services": [
+    {
+      "binding": "AI_COCKPIT",
+      "service": "ai-cockpit"
+    }
+  ],
   "vars": {
     "ENVIRONMENT": "production",
-    "DEFAULT_TIMEZONE": "Asia/Ho_Chi_Minh"
+    "DEFAULT_TIMEZONE": "Asia/Ho_Chi_Minh",
+    "AI_COCKPIT_PUBLIC_URL": "https://ai-cockpit.hanpath.workers.dev"
   }
 }

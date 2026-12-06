@@ -244,18 +244,86 @@ export async function handleAiCockpitWebhook(
   return jsonResponse({ ok: true, status: 'dispatched', pushResult });
 }
 
+const DEFAULT_AI_COCKPIT_PUBLIC_URL = 'https://ai-cockpit.hanpath.workers.dev';
+
+function getAiCockpitPublicBaseUrl(env: Env): string {
+  const raw =
+    env.AI_COCKPIT_PUBLIC_URL?.trim() ||
+    env.AI_COCKPIT_API_URL?.trim() ||
+    DEFAULT_AI_COCKPIT_PUBLIC_URL;
+  return raw.replace(/\/+$/, '');
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function renderSsoErrorHtml(params: {
+  status: number;
+  title: string;
+  message: string;
+  retryHref: string;
+  backHref: string;
+}): Response {
+  const html = `<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>${escapeHtml(params.title)}</title>
+  <style>
+    :root { --bg:#f7f5f0; --card:#ffffff; --text:#1e2420; --muted:#5c6660; --border:#d8ddd7; --primary:#2f5d46; --on-primary:#ffffff; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg:#141816; --card:#1c221e; --text:#eff3ef; --muted:#9aa59d; --border:#2e3731; --primary:#4d8b6b; --on-primary:#ffffff; }
+    }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100dvh; display:flex; align-items:center; justify-content:center; padding:16px; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+    .card { width:100%; max-width:440px; background:var(--card); border:1px solid var(--border); border-radius:16px; padding:24px; }
+    h1 { margin:0 0 8px; font-size:18px; line-height:1.35; }
+    p { margin:0 0 20px; font-size:14px; line-height:1.5; color:var(--muted); }
+    .actions { display:flex; flex-wrap:wrap; gap:10px; }
+    a { display:inline-flex; align-items:center; justify-content:center; min-height:40px; padding:0 16px; border-radius:10px; font-size:14px; font-weight:600; text-decoration:none; }
+    .primary { background:var(--primary); color:var(--on-primary); }
+    .secondary { border:1px solid var(--border); color:var(--text); }
+  </style>
+</head>
+<body>
+  <main class="card" role="alert">
+    <h1>${escapeHtml(params.title)}</h1>
+    <p>${escapeHtml(params.message)}</p>
+    <div class="actions">
+      <a class="primary" href="${escapeHtml(params.retryHref)}">Thử lại</a>
+      <a class="secondary" href="${escapeHtml(params.backHref)}">Quay lại LifeHub</a>
+    </div>
+  </main>
+</body>
+</html>`;
+  return new Response(html, {
+    status: params.status,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
 async function callUpstreamAiCockpit(
   env: Env,
   pathAndQuery: string,
   init: { method: string; body?: string | null },
-  fetchFn: typeof fetch = fetch,
+  fetchFn?: typeof fetch,
 ): Promise<
   | { ok: true; status: number; data: unknown }
   | { ok: false; reason: string; status: number; code?: string | undefined }
 > {
-  const baseUrl = env.AI_COCKPIT_API_URL?.trim().replace(/\/+$/, '');
   const token = env.AI_COCKPIT_SERVICE_TOKEN?.trim();
-  if (!baseUrl || !token) {
+  if (!token) {
     return {
       ok: false,
       status: 503,
@@ -272,12 +340,33 @@ async function callUpstreamAiCockpit(
     if (init.body) {
       headers['Content-Type'] = 'application/json';
     }
-    const res = await fetchFn(`${baseUrl}${pathAndQuery}`, {
+
+    const requestInit: RequestInit = {
       method: init.method,
       headers,
-      body: init.body ?? null,
       signal: controller.signal,
-    });
+      ...(init.body !== undefined && init.body !== null ? { body: init.body } : {}),
+    };
+
+    let res: Response;
+    if (fetchFn) {
+      const targetUrl = `${(env.AI_COCKPIT_API_URL?.trim() || DEFAULT_AI_COCKPIT_PUBLIC_URL).replace(/\/+$/, '')}${pathAndQuery}`;
+      res = await fetchFn(targetUrl, requestInit);
+    } else if (env.AI_COCKPIT) {
+      res = await env.AI_COCKPIT.fetch(
+        new Request(`https://ai-cockpit.internal${pathAndQuery}`, requestInit),
+      );
+    } else if (env.AI_COCKPIT_API_URL?.trim()) {
+      const baseUrl = env.AI_COCKPIT_API_URL.trim().replace(/\/+$/, '');
+      res = await fetch(`${baseUrl}${pathAndQuery}`, requestInit);
+    } else {
+      return {
+        ok: false,
+        status: 503,
+        reason: 'AI Cockpit API chưa được liên kết với LifeHub.',
+      };
+    }
+
     const data = await res.json().catch(() => null);
     if (!res.ok) {
       const errObj = (data as { error?: { code?: string; message?: string } } | null)?.error;
@@ -317,9 +406,11 @@ export async function handleAiCockpitRoutes(
     );
   }
 
-  const fetchFn = options?.fetchFn ?? fetch;
+  const fetchFn = options?.fetchFn;
   const subPath = url.pathname.slice('/api/ai-cockpit'.length);
-  const configured = Boolean(env.AI_COCKPIT_API_URL?.trim() && env.AI_COCKPIT_SERVICE_TOKEN?.trim());
+  const publicBaseUrl = getAiCockpitPublicBaseUrl(env);
+  const hasTransport = Boolean(fetchFn || env.AI_COCKPIT || env.AI_COCKPIT_API_URL?.trim());
+  const configured = Boolean(hasTransport && env.AI_COCKPIT_SERVICE_TOKEN?.trim());
 
   if (subPath === '/overview' && request.method === 'GET') {
     if (!configured) {
@@ -327,7 +418,7 @@ export async function handleAiCockpitRoutes(
         available: false,
         configured: false,
         reason: 'AI Cockpit chưa được cấu hình trên máy chủ LifeHub.',
-        dashboardUrl: 'https://ai-cockpit.hanpath.workers.dev/',
+        dashboardUrl: publicBaseUrl,
       });
     }
 
@@ -342,7 +433,7 @@ export async function handleAiCockpitRoutes(
         available: false,
         configured: true,
         reason: !overviewRes.ok ? overviewRes.reason : !accountsRes.ok ? accountsRes.reason : 'Không khả dụng',
-        dashboardUrl: env.AI_COCKPIT_API_URL!.trim(),
+        dashboardUrl: publicBaseUrl,
       });
     }
 
@@ -353,7 +444,7 @@ export async function handleAiCockpitRoutes(
     return jsonResponse({
       available: true,
       configured: true,
-      dashboardUrl: env.AI_COCKPIT_API_URL!.trim(),
+      dashboardUrl: publicBaseUrl,
       overview: ov['overview'],
       settings: ov['settings'],
       recentAlerts: ov['recentAlerts'] ?? [],
@@ -373,9 +464,8 @@ export async function handleAiCockpitRoutes(
       return errorResponse('AI_COCKPIT_UNAVAILABLE', res.reason, 503);
     }
     const payload = res.data as { handoffPath: string; expiresAt: string };
-    const baseUrl = env.AI_COCKPIT_API_URL!.trim().replace(/\/+$/, '');
     return jsonResponse({
-      url: `${baseUrl}${payload.handoffPath}`,
+      url: `${publicBaseUrl}${payload.handoffPath}`,
       expiresAt: payload.expiresAt,
     });
   }
@@ -431,21 +521,23 @@ export async function handleAiCockpitPublicSsoStart(
   request: Request,
   url: URL,
   env: Env,
-  fetchFn: typeof fetch = fetch,
+  fetchFn?: typeof fetch,
 ): Promise<Response | null> {
   if (url.pathname !== '/api/ai-cockpit/sso-start' || request.method !== 'GET') {
     return null;
   }
 
   const safeReturnPath = sanitizeCockpitReturnPath(url.searchParams.get('returnPath'));
+  const retryHref = `/api/ai-cockpit/sso-start?returnPath=${encodeURIComponent(safeReturnPath)}`;
+  const wantsHtml = (request.headers.get('Accept') ?? '').includes('text/html');
+
   const auth = await authenticateRequest(request, env);
   if (!auth) {
-    const accept = request.headers.get('Accept') ?? '';
-    if (accept.includes('text/html')) {
+    if (wantsHtml) {
       return new Response(null, {
         status: 302,
         headers: {
-          Location: '/login',
+          Location: `/login?next=${encodeURIComponent(retryHref)}`,
           'Cache-Control': 'no-store',
         },
       });
@@ -454,6 +546,15 @@ export async function handleAiCockpitPublicSsoStart(
   }
 
   if (!isLifeHubOwner(auth, env)) {
+    if (wantsHtml) {
+      return renderSsoErrorHtml({
+        status: 403,
+        title: 'Không có quyền truy cập AI Cockpit',
+        message: 'Chỉ chủ sở hữu LifeHub mới được phép truy cập AI Cockpit.',
+        retryHref: '/',
+        backHref: '/',
+      });
+    }
     return errorResponse(
       'FORBIDDEN_OWNER',
       'Chỉ chủ sở hữu LifeHub mới được phép truy cập AI Cockpit.',
@@ -461,8 +562,17 @@ export async function handleAiCockpitPublicSsoStart(
     );
   }
 
-  const baseUrl = env.AI_COCKPIT_API_URL?.trim().replace(/\/+$/, '');
-  if (!baseUrl || !env.AI_COCKPIT_SERVICE_TOKEN?.trim()) {
+  const hasTransport = Boolean(fetchFn || env.AI_COCKPIT || env.AI_COCKPIT_API_URL?.trim());
+  if (!hasTransport || !env.AI_COCKPIT_SERVICE_TOKEN?.trim()) {
+    if (wantsHtml) {
+      return renderSsoErrorHtml({
+        status: 503,
+        title: 'AI Cockpit chưa được liên kết',
+        message: 'Dịch vụ AI Cockpit chưa được liên kết đầy đủ trên máy chủ LifeHub.',
+        retryHref,
+        backHref: '/ai-cockpit',
+      });
+    }
     return errorResponse('AI_COCKPIT_NOT_CONFIGURED', 'AI Cockpit chưa được liên kết với LifeHub.', 503);
   }
 
@@ -473,12 +583,21 @@ export async function handleAiCockpitPublicSsoStart(
     fetchFn,
   );
   if (!res.ok) {
+    if (wantsHtml) {
+      return renderSsoErrorHtml({
+        status: 503,
+        title: 'Không thể mở AI Cockpit lúc này',
+        message: `${res.reason} Vui lòng nhấn Thử lại hoặc quay về LifeHub.`,
+        retryHref,
+        backHref: '/ai-cockpit',
+      });
+    }
     return errorResponse('AI_COCKPIT_UNAVAILABLE', res.reason, 503);
   }
 
   const payload = res.data as { handoffPath: string; expiresAt: string };
   const sep = payload.handoffPath.includes('?') ? '&' : '?';
-  const location = `${baseUrl}${payload.handoffPath}${sep}next=${encodeURIComponent(safeReturnPath)}`;
+  const location = `${getAiCockpitPublicBaseUrl(env)}${payload.handoffPath}${sep}next=${encodeURIComponent(safeReturnPath)}`;
   return new Response(null, {
     status: 302,
     headers: {
