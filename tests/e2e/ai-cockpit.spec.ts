@@ -108,7 +108,7 @@ test.describe('LifeHub AI Cockpit Module Integration E2E', () => {
     await expect(page.getByText('Paid Fixture')).toBeVisible();
     await expect(page.getByText('86%')).toBeVisible();
     await expect(page.getByText('14%')).toBeVisible();
-    await expect(page.getByText(/Đã qua mốc reset/)).toBeVisible();
+    await expect(page.getByText(/Đã qua mốc reset/).first()).toBeVisible();
 
     await page.getByRole('button', { name: 'Kết nối và Thông báo' }).click();
     await expect(page.getByText(/WIN-XXXXX-XXXXX/)).toBeVisible();

@@ -3,6 +3,7 @@ import { deferOutOfQuietHours } from '../../shared/domain/recurrence';
 import type { AuthenticatedContext, Env } from '../env';
 import { getOrCreateUserSettings } from '../infrastructure/db';
 import { importVapidSigningKey, sendWebPush } from '../infrastructure/webPush';
+import { authenticateRequest } from '../middleware/auth';
 import { errorResponse, jsonResponse } from '../middleware/securityHeaders';
 
 const DEFAULT_TIMEOUT_MS = 5000;
@@ -248,7 +249,10 @@ async function callUpstreamAiCockpit(
   pathAndQuery: string,
   init: { method: string; body?: string | null },
   fetchFn: typeof fetch = fetch,
-): Promise<{ ok: true; status: number; data: unknown } | { ok: false; reason: string; status: number }> {
+): Promise<
+  | { ok: true; status: number; data: unknown }
+  | { ok: false; reason: string; status: number; code?: string | undefined }
+> {
   const baseUrl = env.AI_COCKPIT_API_URL?.trim().replace(/\/+$/, '');
   const token = env.AI_COCKPIT_SERVICE_TOKEN?.trim();
   if (!baseUrl || !token) {
@@ -276,10 +280,11 @@ async function callUpstreamAiCockpit(
     });
     const data = await res.json().catch(() => null);
     if (!res.ok) {
+      const errObj = (data as { error?: { code?: string; message?: string } } | null)?.error;
       const msg =
-        (data as { error?: { message?: string } } | null)?.error?.message ??
+        errObj?.message ??
         `AI Cockpit trả lỗi (${res.status})`;
-      return { ok: false, status: res.status, reason: msg };
+      return { ok: false, status: res.status, code: errObj?.code, reason: msg };
     }
     return { ok: true, status: res.status, data };
   } catch {
@@ -401,8 +406,84 @@ export async function handleAiCockpitRoutes(
   );
 
   if (!upstream.ok) {
-    return errorResponse('AI_COCKPIT_UNAVAILABLE', upstream.reason, upstream.status === 404 ? 404 : 503);
+    if (upstream.status >= 400 && upstream.status < 500) {
+      return errorResponse(
+        upstream.code ?? 'AI_COCKPIT_CLIENT_ERROR',
+        upstream.reason,
+        upstream.status,
+      );
+    }
+    return errorResponse('AI_COCKPIT_UNAVAILABLE', upstream.reason, 503);
   }
 
   return jsonResponse(upstream.data, upstream.status);
+}
+
+function sanitizeCockpitReturnPath(raw: string | null): string {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed || !trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.length > 200) {
+    return '/';
+  }
+  return trimmed;
+}
+
+export async function handleAiCockpitPublicSsoStart(
+  request: Request,
+  url: URL,
+  env: Env,
+  fetchFn: typeof fetch = fetch,
+): Promise<Response | null> {
+  if (url.pathname !== '/api/ai-cockpit/sso-start' || request.method !== 'GET') {
+    return null;
+  }
+
+  const safeReturnPath = sanitizeCockpitReturnPath(url.searchParams.get('returnPath'));
+  const auth = await authenticateRequest(request, env);
+  if (!auth) {
+    const accept = request.headers.get('Accept') ?? '';
+    if (accept.includes('text/html')) {
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: '/login',
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
+    return errorResponse('UNAUTHORIZED', 'Vui lòng đăng nhập LifeHub để mở AI Cockpit.', 401);
+  }
+
+  if (!isLifeHubOwner(auth, env)) {
+    return errorResponse(
+      'FORBIDDEN_OWNER',
+      'Chỉ chủ sở hữu LifeHub mới được phép truy cập AI Cockpit.',
+      403,
+    );
+  }
+
+  const baseUrl = env.AI_COCKPIT_API_URL?.trim().replace(/\/+$/, '');
+  if (!baseUrl || !env.AI_COCKPIT_SERVICE_TOKEN?.trim()) {
+    return errorResponse('AI_COCKPIT_NOT_CONFIGURED', 'AI Cockpit chưa được liên kết với LifeHub.', 503);
+  }
+
+  const res = await callUpstreamAiCockpit(
+    env,
+    '/api/v1/auth/handoff/create',
+    { method: 'POST', body: '{}' },
+    fetchFn,
+  );
+  if (!res.ok) {
+    return errorResponse('AI_COCKPIT_UNAVAILABLE', res.reason, 503);
+  }
+
+  const payload = res.data as { handoffPath: string; expiresAt: string };
+  const sep = payload.handoffPath.includes('?') ? '&' : '?';
+  const location = `${baseUrl}${payload.handoffPath}${sep}next=${encodeURIComponent(safeReturnPath)}`;
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: location,
+      'Cache-Control': 'no-store',
+    },
+  });
 }

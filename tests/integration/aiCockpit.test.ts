@@ -219,6 +219,44 @@ describe('LifeHub AI Cockpit Integration, Security & Webhook Suite', () => {
     const okJson = (await okRes!.json()) as { available: boolean; accounts: Array<{ displayName: string }> };
     expect(okJson.available).toBe(true);
     expect(okJson.accounts[0]?.displayName).toBe('Ultra 1');
+
+    // Preserves 409 COMPANION_OFFLINE error status/code from upstream POST /devices/commands
+    const cmdOfflineRes = await handleAiCockpitRoutes(
+      new Request('http://127.0.0.1:8787/api/ai-cockpit/devices/commands', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ commandType: 'connect_google_account' }),
+      }),
+      new URL('http://127.0.0.1:8787/api/ai-cockpit/devices/commands'),
+      env,
+      { userId: 'u1', email: 'owner@lifehub.local', displayName: 'Owner', sessionId: 's1' },
+      {
+        fetchFn: async () =>
+          new Response(
+            JSON.stringify({
+              error: { code: 'COMPANION_OFFLINE', message: 'Windows Companion ngoại tuyến' },
+            }),
+            { status: 409, headers: { 'Content-Type': 'application/json' } },
+          ),
+      },
+    );
+    expect(cmdOfflineRes?.status).toBe(409);
+
+    // Public /api/ai-cockpit/sso-start fail-closed check (401 JSON, 302 HTML)
+    const ssoJsonUnauth = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/ai-cockpit/sso-start?returnPath=%2F'),
+      env,
+    );
+    expect(ssoJsonUnauth.status).toBe(401);
+
+    const ssoHtmlUnauth = await worker.fetch(
+      new Request('http://127.0.0.1:8787/api/ai-cockpit/sso-start?returnPath=%2F', {
+        headers: { Accept: 'text/html' },
+      }),
+      env,
+    );
+    expect(ssoHtmlUnauth.status).toBe(302);
+    expect(ssoHtmlUnauth.headers.get('Location')).toBe('/login');
   });
 
   it('verifies webhook HMAC signature, rejects replay, and defers alerts during quiet hours', async () => {

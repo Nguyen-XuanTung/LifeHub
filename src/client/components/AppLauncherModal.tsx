@@ -17,6 +17,19 @@ export function launchAppUrl(
 
   if (!target) return false;
 
+  let launchTarget = target;
+  const isAiCockpit =
+    app.catalogKey === 'aicockpit' || target.startsWith('https://ai-cockpit.hanpath.workers.dev');
+  if (isAiCockpit) {
+    try {
+      const parsed = new URL(target);
+      const rel = `${parsed.pathname}${parsed.search}` || '/';
+      launchTarget = `/api/ai-cockpit/sso-start?returnPath=${encodeURIComponent(rel)}`;
+    } catch {
+      launchTarget = '/api/ai-cockpit/sso-start?returnPath=%2F';
+    }
+  }
+
   // Record launch asynchronously with keepalive so iOS PWA switching to Safari retains telemetry
   if (navigator.onLine) {
     void apiFetch(`/api/apps/${encodeURIComponent(app.id)}/launch`, {
@@ -28,10 +41,10 @@ export function launchAppUrl(
       .catch(() => undefined);
   }
 
-  const opened = window.open(target, '_blank', 'noopener,noreferrer');
+  const opened = window.open(launchTarget, '_blank', 'noopener,noreferrer');
   if (!opened) {
     const a = document.createElement('a');
-    a.href = target;
+    a.href = launchTarget;
     a.target = '_blank';
     a.rel = 'noopener noreferrer';
     a.click();

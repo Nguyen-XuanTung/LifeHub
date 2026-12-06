@@ -12,7 +12,11 @@ import {
   handlePublicIntegrationIngest,
   handleSyncAndSettingsRoutes,
 } from './routes/syncAndIntegrationRoutes';
-import { handleAiCockpitRoutes, handleAiCockpitWebhook } from './routes/aiCockpitRoutes';
+import {
+  handleAiCockpitPublicSsoStart,
+  handleAiCockpitRoutes,
+  handleAiCockpitWebhook,
+} from './routes/aiCockpitRoutes';
 
 async function routeApiRequest(request: Request, url: URL, env: Env): Promise<Response> {
   if (url.pathname === '/api/health' && request.method === 'GET') {
@@ -35,6 +39,10 @@ async function routeApiRequest(request: Request, url: URL, env: Env): Promise<Re
   // Public auth endpoints (Google OAuth start/callback, status, dev-login, pair/redeem)
   const publicAuthRes = await handlePublicAuthRoutes(request, url, env);
   if (publicAuthRes) return publicAuthRes;
+
+  // One-hop browser SSO redirect to AI Cockpit (checks LifeHub session cookie internally)
+  const aiSsoStartRes = await handleAiCockpitPublicSsoStart(request, url, env);
+  if (aiSsoStartRes) return aiSsoStartRes;
 
   // All remaining /api/* endpoints fail closed
   const auth = await authenticateRequest(request, env);
